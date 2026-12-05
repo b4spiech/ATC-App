@@ -67,9 +67,12 @@ def choose_runway(airport: Airport, wind_dir: int, wind_kt: int) -> str:
     return best
 
 
-def generate_atis(airport: Airport, letter_index: int = 0, seed: int | None = None,
+def generate_atis(airport: Airport, letter_index: int | None = None, seed: int | None = None,
                   now: datetime | None = None) -> Atis:
+    """New ATIS. letter_index=None picks a random letter (real ATIS can be on any letter)."""
     rng = random.Random(seed)
+    if letter_index is None:
+        letter_index = rng.randrange(26)
     now = now or datetime.now(timezone.utc)
     low, high = MONTH_TEMPS[now.month]
 

@@ -35,12 +35,13 @@ well, what to fix, and what a good pilot would have said.
 |---|---|---|
 | 1 | Text-only controller "brain", Level 1, `/dev` text trainer, tests | ✅ Done |
 | 2a | Airport map + controller speaks (Piper voices, radio sound effects) | ✅ Done |
-| 2b | Push-to-talk + speech-to-text (you talk instead of type) | Next |
+| 2b | Push-to-talk + speech-to-text, instruments, grading + debrief | ✅ Done |
+| L2 | Level 2: second runway, runway crossing, ATIS change | In progress |
 | 3 | Airport diagram, ATIS audio, more levels, student vs. checkride modes | Planned |
 | 4 | Simulated traffic, scoring debrief, Postgres, progress page | Planned |
 | 5 | Docker + Railway deploy, passcode gate, polish | Planned |
 
-Right now you **type** your radio calls and the controller **talks back** over a simulated radio. Talking into a microphone comes next.
+**Hold the button (or SPACE) and talk**, or type. The controller talks back over a simulated radio. At the end of each lesson you get a grade and a written debrief; you need **95%** to unlock the next level.
 
 ---
 
@@ -149,6 +150,52 @@ happens at the west end instead.
 - The voice files (~190 MB) aren't in git. The server downloads them into `voices/` the
   first time it starts and loads them in the background. Until they're ready the browser
   voice is used.
+
+### Talking (push-to-talk)
+
+Hold **🎤 HOLD TO TALK** or the **SPACE bar**, say your call, let go. Presses under 0.3 s
+are ignored and recordings stop at 30 s. You can't transmit while the controller is talking
+(*FREQUENCY BUSY*). You can always type instead.
+
+Speech becomes text in one of two ways (the **Speech** menu):
+- **Server (best):** OpenAI `gpt-transcribe`, steered with aviation words (your call sign,
+  "Bad Brad Ground", "niner", "wilco", runway numbers…) through its `keywords` and `prompt`
+  options. Needs `OPENAI_API_KEY`. Audio is never saved on the server.
+- **Browser (free):** Chrome/Edge's built-in speech recognition. Works without a key but is
+  worse at aviation words.
+
+### Instruments: altimeter and transponder
+
+Like a real airplane, the instruments are wherever the last pilot left them. The altimeter
+starts a little off, and the transponder is on an old code in STBY. You have to:
+- set the **altimeter** to the ATIS altimeter during the run-up (NEXT won't leave the run-up
+  until it's right);
+- set the **transponder** to **1200** (the VFR code) and **ALT** before takeoff (NEXT won't
+  start the takeoff roll until it's right).
+Each time NEXT has to stop you, it costs those points on your grade.
+
+### Grade and debrief
+
+At the end of the lesson you get a score sheet and a written debrief.
+- The **grade is computed by the server** from the level's rubric in
+  [`app/levels.py`](app/levels.py), so it's consistent. Each radio call is scored on your
+  **first try** (like a checkride). For every call the AI lists which required parts were
+  there; simple facts (facility name, call sign, ATIS letter, runway) are double-checked
+  exactly by [`app/call_checks.py`](app/call_checks.py) so the AI can't grade them unfairly.
+- Points come off for: missing parts of a call, real mistakes (wrong runway read back,
+  shortening your call sign before the controller did…), checklist items NEXT had to stop
+  you for, transmitting where nobody's listening (−3), unreadable calls (−1).
+- **95% passes** and unlocks the next level (progress is saved in your browser).
+- The AI writes the debrief: what you did right, each mistake with why it matters, how to
+  fix it, and the exact call to say instead.
+
+Level 1 rubric: ATIS 5 · first call to Ground 25 · taxi readback 20 · altimeter 10 ·
+transponder 10 · call to Tower 20 · takeoff readback 10.
+
+### Random ATIS letters
+
+Each flight starts on a random ATIS letter (real ATIS can be on any letter), so you have to
+actually listen for it.
 
 ### The NEXT button
 
@@ -303,7 +350,8 @@ Copy [`.env.example`](.env.example) to `.env`.
 | `SESSION_SECRET` | derived | Optional: signs the 30-day login cookie |
 | `TTS_PROVIDER` | `piper` | `piper` = server voices with radio effects; anything else = browser voice only |
 | `TTS_VOICE_GROUND` / `_TOWER` / `_ATIS` | lessac / ryan / amy (medium) | Which Piper voice each one uses |
-| `OPENAI_API_KEY`, `STT_MODEL` | | (next) speech-to-text |
+| `OPENAI_API_KEY` | — | Server speech-to-text. Without it, the browser's free recognition is used |
+| `STT_MODEL` | `gpt-transcribe` | OpenAI transcription model |
 
 ---
 
@@ -317,6 +365,9 @@ app/
   atis.py               Weather generator + ATIS broadcast text
   phraseology.py        How numbers, call signs and weather are spoken
   tts/piper_tts.py      Controller voices (Piper text-to-speech)
+  stt/openai_stt.py     Speech-to-text (gpt-transcribe) + stt/vocab.py aviation words
+  grading.py            Grade from the rubric + AI-written debrief
+  call_checks.py        Exact checks for facility name, call sign, ATIS letter, runway
   state.py              Session state + phase machine (what moves are legal)
   levels.py             Levels: start position, goals, what NEXT does
   controller/
@@ -327,6 +378,7 @@ static/
   dev.html              Trainer page (radio, transcript, instructor, NEXT, map)
   diagram.js            Airport map + moving airplane
   radio-fx.js           Radio sound effects and audio playback
+  ptt.js                Push-to-talk (button + space bar, mic recording)
 tests/
   test_phraseology.py   Numbers and call signs
   test_atis.py          ATIS text and runway choice
@@ -349,6 +401,11 @@ tests/
 | `POST /api/next` | The NEXT button |
 | `GET /api/tts_status` | Are the server voices loaded? |
 | `GET /api/atis_audio` | The ATIS broadcast as audio |
+| `POST /api/transmit` (with `audio`) | Push-to-talk recording instead of `text` |
+| `GET /api/stt_status` | Is server speech-to-text set up? |
+| `POST /api/instruments` | Set altimeter and transponder |
+| `POST /api/atis_listened` | Mark the ATIS as heard (for the grade) |
+| `POST /api/debrief` | Grade + written debrief at the end |
 
 ## Deploying to Railway
 

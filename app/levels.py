@@ -3,6 +3,8 @@
 `next_steps` is what the NEXT button does in each phase: it moves the airplane in the
 "real world" (there's no flight simulator). It never talks on the radio for you.
 """
+from typing import Literal
+
 from pydantic import BaseModel
 
 from app.airport import LEVEL_1_AIRPORT, Airport
@@ -14,6 +16,21 @@ class NextStep(BaseModel):
     message: str          # what the student sees, "{rwy}" is replaced with the active runway
     position: str
     completes_level: bool = False
+
+
+class RubricItem(BaseModel):
+    """One graded item. 'call' items are scored from the pilot's FIRST try of that call."""
+    id: str                # for 'call' items: the call type (see controller/schema.py)
+    label: str
+    points: int
+    kind: Literal["call", "atis", "checklist"]
+
+
+# Checklist items NEXT can check before moving the airplane.
+CHECKLIST_LABELS = {
+    "altimeter": "Altimeter set to the current ATIS setting",
+    "transponder": "Transponder set to 1200 and ALT",
+}
 
 
 class Level(BaseModel):
@@ -29,6 +46,10 @@ class Level(BaseModel):
     goals: list[str]
     next_steps: dict[Phase, NextStep]
     blocked_next: dict[Phase, str]   # why NEXT does nothing in this phase
+    checklists: dict[Phase, list[str]] = {}   # NEXT from this phase requires these items
+    rubric: list[RubricItem]
+    pass_percent: int = 95
+    requires: str | None = None      # level that must be passed first
 
 
 LEVEL_1 = Level(
@@ -50,8 +71,24 @@ LEVEL_1 = Level(
         "Call Bad Brad Ground on 121.9 and request taxi for a VFR departure",
         "Read back the runway and taxi route",
         "Taxi to the run-up area and the hold-short line",
+        "Set the altimeter to the ATIS setting during the run-up",
+        "Set the transponder to 1200 and ALT before takeoff",
         "Switch to Bad Brad Tower on 118.7 and say you're ready for departure",
         "Read back your takeoff clearance and take off",
+    ],
+    checklists={
+        Phase.RUNUP: ["altimeter"],
+        Phase.CLEARED_FOR_TAKEOFF: ["altimeter", "transponder"],
+    },
+    rubric=[
+        RubricItem(id="atis", label="Listened to the ATIS before calling", points=5, kind="atis"),
+        RubricItem(id="ground_taxi_request", label="Initial call to Ground", points=25, kind="call"),
+        RubricItem(id="taxi_readback", label="Taxi clearance readback", points=20, kind="call"),
+        RubricItem(id="altimeter", label=CHECKLIST_LABELS["altimeter"], points=10, kind="checklist"),
+        RubricItem(id="transponder", label=CHECKLIST_LABELS["transponder"], points=10, kind="checklist"),
+        RubricItem(id="tower_departure_request", label="Ready-for-departure call to Tower",
+                   points=20, kind="call"),
+        RubricItem(id="takeoff_readback", label="Takeoff clearance readback", points=10, kind="call"),
     ],
     next_steps={
         Phase.TAXIING: NextStep(

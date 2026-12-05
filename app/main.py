@@ -1,13 +1,14 @@
 """FastAPI app: routes and static files."""
 import base64
 import logging
+import random
 import threading
 import time
 from collections import deque
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, Form, HTTPException, Request
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -17,8 +18,11 @@ from app import phraseology as say
 from app.atis import generate_atis
 from app.config import get_settings
 from app.controller.engine import handle_transmission
-from app.levels import LEVELS
-from app.state import Radio, SessionState
+from app.grading import compute_grade, write_debrief
+from app.levels import CHECKLIST_LABELS, LEVELS
+from app.state import Instruments, Radio, SessionState
+from app.stt.openai_stt import get_stt
+from app.stt.vocab import stt_prompt
 from app.tts.piper_tts import get_tts, start_tts
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
@@ -89,7 +93,8 @@ def dev_page():
 @app.get("/api/levels")
 def list_levels():
     return [{"id": lv.id, "number": lv.number, "title": lv.title, "summary": lv.summary,
-             "goals": lv.goals} for lv in LEVELS.values()]
+             "goals": lv.goals, "requires": lv.requires, "pass_percent": lv.pass_percent,
+             "rubric": [r.model_dump() for r in lv.rubric]} for lv in LEVELS.values()]
 
 
 class NewSession(BaseModel):
@@ -111,13 +116,23 @@ def new_session(body: NewSession):
     if not say.valid_n_number(tail):
         raise HTTPException(400, "Tail number must look like N12345 (N + up to 5 characters, "
                                  "no letters I or O, at most 2 letters at the end).")
+    atis = generate_atis(level.airport, seed=body.seed)
+    # The airplane's instruments are wherever the last pilot left them, so the student has
+    # to set them: altimeter a bit off from the ATIS, transponder on some old code, STANDBY.
+    rng = random.Random(body.seed)
+    off = rng.choice([-1, 1]) * rng.randint(6, 30) / 100
+    old_code = "".join(rng.choice("01234567") for _ in range(4))
+    if old_code == "1200":
+        old_code = "4521"
     state = SessionState(
         level_id=level.id,
+        instruments=Instruments(altimeter=round(atis.altimeter + off, 2), xpdr_code=old_code,
+                                xpdr_mode="STBY"),
         mode="checkride" if body.mode == "checkride" else "student",
         aircraft_type=body.aircraft_type.strip().title() or "Cessna",
         tail_number=tail,
         radio=Radio(active_freq=level.start_active_freq, standby_freq=level.start_standby_freq),
-        atis=generate_atis(level.airport, seed=body.seed),
+        atis=atis,
         phase=level.start_phase,
         position_text=level.start_position,
     )
@@ -141,18 +156,39 @@ def read_session(session_id: str):
 
 @app.post("/api/transmit")
 def transmit(session_id: str = Form(...), active_freq: str = Form(...), text: str = Form(""),
-             speech_rate: float = Form(1.1), want_audio: bool = Form(True)):
-    # Phase 2 adds an `audio` upload here; Phase 1 is text only.
+             speech_rate: float = Form(1.1), want_audio: bool = Form(True),
+             audio: UploadFile | None = File(None)):
+    """A radio call: typed `text`, or recorded `audio` (push-to-talk) turned into text."""
     state = get_session(session_id)
     rate_limit(session_id)
-    limit = get_settings().max_text_chars
-    if len(text) > limit:
-        raise HTTPException(400, f"Transmission too long (max {limit} characters).")
+    settings = get_settings()
     level = LEVELS[state.level_id]
+    stt_ms = None
+    if audio is not None:
+        stt = get_stt()
+        if stt is None:
+            raise HTTPException(400, "Server speech-to-text isn't set up (no OPENAI_API_KEY).")
+        data = audio.file.read(settings.max_audio_bytes + 1)   # kept in memory only, never saved
+        if len(data) > settings.max_audio_bytes:
+            raise HTTPException(400, "Recording too long (30 seconds max).")
+        prompt, keywords = stt_prompt(state, level)
+        t0 = time.perf_counter()
+        try:
+            text = stt.transcribe(data, audio.filename or "ptt.webm",
+                                  audio.content_type or "audio/webm", prompt, keywords)
+        except Exception as e:  # noqa: BLE001
+            logging.getLogger("atc.stt").error("transcription failed: %s", e)
+            raise HTTPException(502, "Couldn't turn your speech into text. Try again or type it.")
+        stt_ms = round((time.perf_counter() - t0) * 1000)
+        del data
+    if len(text) > settings.max_text_chars:
+        raise HTTPException(400, f"Transmission too long (max {settings.max_text_chars} characters).")
     with LOCKS[session_id]:
         state.radio.active_freq = active_freq
         result = handle_transmission(state, level, active_freq, text)
     result["audio_b64"] = None
+    if stt_ms is not None:
+        result["latency_ms"]["stt"] = stt_ms
     tts = get_tts()
     if want_audio and tts and result.get("respond") and result.get("spoken_text"):
         t0 = time.perf_counter()
@@ -161,6 +197,61 @@ def transmit(session_id: str = Form(...), active_freq: str = Form(...), text: st
             result["audio_b64"] = base64.b64encode(wav).decode()
             result["latency_ms"]["tts"] = round((time.perf_counter() - t0) * 1000)
     return result
+
+
+@app.get("/api/stt_status")
+def stt_status():
+    return {"server": get_stt() is not None, "model": get_settings().stt_model}
+
+
+class InstrumentsBody(BaseModel):
+    session_id: str
+    altimeter: float
+    xpdr_code: str
+    xpdr_mode: str
+
+
+@app.post("/api/instruments")
+def set_instruments(body: InstrumentsBody):
+    state = get_session(body.session_id)
+    code = body.xpdr_code.strip()
+    if len(code) != 4 or any(c not in "01234567" for c in code):
+        raise HTTPException(400, "Transponder codes are 4 digits, each 0–7.")
+    if body.xpdr_mode not in ("STBY", "ON", "ALT"):
+        raise HTTPException(400, "Mode must be STBY, ON or ALT.")
+    if not 28.0 <= body.altimeter <= 31.0:
+        raise HTTPException(400, "Altimeter must be between 28.00 and 31.00.")
+    state.instruments = Instruments(altimeter=round(body.altimeter, 2), xpdr_code=code,
+                                    xpdr_mode=body.xpdr_mode)
+    return {"state": state.public()}
+
+
+class SessionBody(BaseModel):
+    session_id: str
+
+
+@app.post("/api/atis_listened")
+def atis_listened(body: SessionBody):
+    """Counts for the grade only if it happens before the first call to a controller."""
+    state = get_session(body.session_id)
+    if not state.contacted:
+        state.atis_listened = True
+    return {"state": state.public()}
+
+
+@app.post("/api/debrief")
+def debrief(body: SessionBody):
+    """Grade + written report. Only once the level is complete."""
+    state = get_session(body.session_id)
+    if not state.complete:
+        raise HTTPException(400, "Finish the lesson first.")
+    level = LEVELS[state.level_id]
+    with LOCKS[body.session_id]:
+        if state.grade is None:
+            state.grade = compute_grade(state, level)
+        if state.debrief is None:
+            state.debrief = write_debrief(state, level, state.grade)
+    return {"grade": state.grade, "debrief": state.debrief}
 
 
 @app.get("/api/tts_status")
@@ -223,10 +314,42 @@ def next_step(body: NextBody):
             if state.pending_readback:
                 msg = "You have a clearance waiting to be read back."
             return {"moved": False, "message": msg, "state": state.public()}
+        failed = [item for item in level.checklists.get(state.phase, [])
+                  if not checklist_ok(state, item)]
+        if failed:
+            for item in failed:
+                if item not in state.checklist_misses:
+                    state.checklist_misses.append(item)
+            if state.mode == "student":
+                msg = "Checklist first: " + "; ".join(checklist_hint(state, i) for i in failed)
+            else:
+                msg = "Checklist not complete: " + ", ".join(CHECKLIST_LABELS[i] for i in failed)
+            return {"moved": False, "message": msg, "state": state.public()}
         state.phase = step.to
         state.position_text = step.position.format(rwy=rwy)
         if step.completes_level:
             state.complete = True
+            state.grade = compute_grade(state, level)
         message = step.message.format(rwy=rwy)
         state.log("system", message)
         return {"moved": True, "message": message, "state": state.public()}
+
+
+def checklist_ok(state: SessionState, item: str) -> bool:
+    i = state.instruments
+    if item == "altimeter":
+        return abs(i.altimeter - state.atis.altimeter) < 0.005
+    if item == "transponder":
+        return i.xpdr_code == "1200" and i.xpdr_mode == "ALT"
+    return True
+
+
+def checklist_hint(state: SessionState, item: str) -> str:
+    i = state.instruments
+    if item == "altimeter":
+        return (f"your altimeter says {i.altimeter:.2f} — set it to the ATIS altimeter "
+                f"(information {state.atis.letter})")
+    if item == "transponder":
+        return (f"your transponder is {i.xpdr_code} {i.xpdr_mode} — VFR flights squawk 1200, "
+                "and use ALT before takeoff")
+    return CHECKLIST_LABELS.get(item, item)

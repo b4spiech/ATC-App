@@ -9,4 +9,5 @@ itsdangerous==2.2.0
 pytest==9.2.0
 # Controller voice (text-to-speech)
 piper-tts==1.9.0
-# Phase 2 (speech-to-text) will add: openai==3.65.0
+# Speech-to-text (gpt-transcribe)
+openai==3.65.0

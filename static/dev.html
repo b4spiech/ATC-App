@@ -49,6 +49,49 @@
            font-size: 13px; color: var(--muted); }
   .sound input[type=range] { width: 90px; vertical-align: middle; padding: 0; }
   #voiceStatus { font-size: 12px; }
+
+  /* Instruments */
+  .inst { display: flex; gap: 22px; flex-wrap: wrap; align-items: flex-start; }
+  .inst .tag { font-size: 11px; color: var(--muted); letter-spacing: 1px; margin-bottom: 4px; }
+  .kollsman { display: flex; align-items: center; gap: 6px; }
+  .kollsman input { width: 86px; font: 600 24px ui-monospace, monospace; color: #fff; text-align: center;
+                    background: #050708; padding: 4px; }
+  .kollsman button { padding: 4px 9px; }
+  .unit { color: var(--muted); font-size: 12px; }
+  .xpdr { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .xpdr input { width: 74px; font: 600 24px ui-monospace, monospace; color: var(--green); text-align: center;
+                background: #050708; padding: 4px; letter-spacing: 2px; }
+  .xpdr .modes button { padding: 5px 9px; font-size: 12px; }
+  .xpdr .modes button.sel { background: #1c4a33; border-color: var(--green); color: #fff; }
+  .instnote { font-size: 12px; color: var(--muted); margin-top: 8px; }
+
+  /* Push-to-talk */
+  .pttrow { display: flex; gap: 10px; align-items: center; margin-top: 10px; flex-wrap: wrap; }
+  #ptt { flex: 1; min-width: 220px; padding: 14px; font-weight: 700; letter-spacing: 1px; font-size: 16px;
+         background: #2a2f36; border: 2px solid #4a555e; user-select: none; touch-action: none; }
+  #ptt.on { background: #5a1c1c; border-color: var(--red); color: #fff; }
+  #ptt:disabled { opacity: .45; }
+  #micStatus { font-size: 12px; color: var(--muted); }
+
+  /* Debrief */
+  .modal { position: fixed; inset: 0; background: rgba(0,0,0,.7); display: none; align-items: flex-start;
+           justify-content: center; overflow-y: auto; padding: 30px 12px; z-index: 10; }
+  .modal.show { display: flex; }
+  .card { background: var(--panel); border: 1px solid var(--edge); border-radius: 10px; max-width: 760px;
+          width: 100%; padding: 22px 24px; }
+  .gradeline { display: flex; align-items: center; gap: 18px; margin-bottom: 8px; }
+  .bigpct { font: 700 54px/1 system-ui, sans-serif; }
+  .pass { color: var(--green); } .fail { color: var(--amber); }
+  .badge { font-weight: 700; padding: 4px 10px; border-radius: 6px; font-size: 14px; }
+  .badge.pass { background: #1c4a33; color: #fff; } .badge.fail { background: #5a3a10; color: #fff; }
+  table.rubric { width: 100%; border-collapse: collapse; margin: 12px 0; font-size: 14px; }
+  table.rubric td { padding: 6px 4px; border-bottom: 1px solid var(--edge); vertical-align: top; }
+  table.rubric td.pts { text-align: right; white-space: nowrap; font-family: ui-monospace, monospace; }
+  table.rubric .why { color: var(--muted); font-size: 12px; }
+  .mistake { background: #0b0f12; border-left: 3px solid var(--amber); padding: 10px 12px; margin: 8px 0;
+             border-radius: 4px; font-size: 14px; }
+  .mistake .say { color: var(--green); margin-top: 4px; }
+  .card h3 { font-size: 14px; text-transform: uppercase; letter-spacing: 1px; color: var(--muted); margin: 18px 0 6px; }
   .panel { background: var(--panel); border: 1px solid var(--edge); border-radius: 8px;
            padding: 14px; margin-bottom: 16px; }
   .panel h2 { margin: 0 0 10px; font-size: 13px; text-transform: uppercase; letter-spacing: 1px;
@@ -141,7 +184,6 @@
       <p id="levelSummary" class="sub" style="color:var(--muted);margin:10px 0 0"></p>
     </div>
 
-    <div class="banner" id="complete">🎉 Level complete! Nice work, pilot.</div>
 
     <div class="panel">
       <h2>COM1</h2>
@@ -180,10 +222,43 @@
     </div>
 
     <div class="panel">
+      <h2>Instruments</h2>
+      <div class="inst">
+        <div>
+          <div class="tag">ALTIMETER SETTING</div>
+          <div class="kollsman">
+            <button id="altDn" title="Lower">▼</button>
+            <input id="alt" inputmode="decimal" value="29.92" aria-label="Altimeter setting">
+            <button id="altUp" title="Higher">▲</button>
+            <span class="unit">inHg</span>
+          </div>
+        </div>
+        <div>
+          <div class="tag">TRANSPONDER</div>
+          <div class="xpdr">
+            <input id="sqk" maxlength="4" inputmode="numeric" value="1200" aria-label="Squawk code">
+            <span class="modes"><button data-m="STBY">STBY</button><button data-m="ON">ON</button><button data-m="ALT">ALT</button></span>
+            <button id="ident">IDENT</button>
+          </div>
+        </div>
+      </div>
+      <div class="instnote" id="instNote">Set these yourself — nobody does it for you.</div>
+    </div>
+
+    <div class="panel">
       <h2>Radio transcript</h2>
       <div id="log"></div>
+      <div class="pttrow">
+        <button id="ptt" disabled>🎤 HOLD TO TALK <span style="font-weight:400;font-size:12px">(or hold SPACE)</span></button>
+        <label style="font-size:13px">Speech
+          <select id="micMode">
+            <option value="server">Server (best)</option>
+            <option value="browser">Browser (free)</option>
+          </select></label>
+      </div>
+      <div id="micStatus"></div>
       <div class="compose">
-        <input id="say" placeholder="Type what you'd say on the radio, then press Enter" disabled>
+        <input id="say" placeholder="…or type what you'd say, then press Enter" disabled>
         <button class="primary" id="send" disabled>Transmit</button>
       </div>
     </div>
@@ -234,12 +309,17 @@
   </section>
 </main>
 
+<div class="modal" id="debrief"><div class="card" id="debriefCard"></div></div>
+
 <script type="module">
 import { createDiagram } from "/static/diagram.js";
 import { unlockAudio, micClick, playRadio, speakBrowser, stopAudio } from "/static/radio-fx.js";
+import { createPTT, browserRecognitionAvailable } from "/static/ptt.js";
 
 const $ = (id) => document.getElementById(id);
 let state = null, freqs = null, diagramData = null, busy = false, talking = false;
+let levels = [], currentLevel = null;
+const progress = JSON.parse(localStorage.getItem("bbt-progress") || "{}");   // level id -> best %
 const map = createDiagram($("map"));
 
 // ---------- sound settings (remembered in this browser) ----------
@@ -283,8 +363,15 @@ async function speak({ audio_b64, spoken_text }) {
 function setTalking(on) {
   talking = on;
   $("rxLight").classList.toggle("on", on);
-  $("send").disabled = on || busy;
-  $("send").textContent = on ? "FREQUENCY BUSY" : "Transmit";
+  updateTxButtons();
+}
+
+function updateTxButtons() {
+  const off = !state || busy || talking;
+  $("send").disabled = off;
+  $("send").textContent = talking ? "FREQUENCY BUSY" : busy ? "…" : "Transmit";
+  $("ptt").disabled = !state;
+  $("ptt").firstChild.textContent = talking ? "📻 FREQUENCY BUSY — listen " : busy ? "⏳ … " : "🎤 HOLD TO TALK ";
 }
 
 async function api(path, opts = {}) {
@@ -313,6 +400,7 @@ function addMsg(kind, meta, text, extra = "", replay = null) {
   }
   $("log").appendChild(div);
   $("log").scrollTop = $("log").scrollHeight;
+  return div;
 }
 
 function render() {
@@ -327,7 +415,7 @@ function render() {
   $("score").innerHTML = `<span>Phraseology <b>${s.phraseology}</b></span>
     <span>Readback <b>${s.readback}</b></span><span>Awareness <b>${s.situational}</b></span>`;
   $("chips").classList.toggle("hidden", state.mode === "checkride");
-  $("complete").style.display = state.complete ? "block" : "none";
+  renderInstruments();
   $("atisText").textContent = state.atis.display;
   if (diagramData) map.update(state, diagramData);
 }
@@ -380,6 +468,7 @@ $("listen").onclick = async () => {
   }
   $("atisText").textContent = state.atis.display;
   $("atisText").classList.toggle("hidden", !$("showAtis").checked);
+  postJSON("/api/atis_listened", { session_id: state.session_id }).then((r) => { state = r.state; });
   const mode = $("voiceMode").value;
   if (mode === "off") return;
   atisPlaying = true; $("listen").textContent = "■ Stop ATIS"; $("rxLight").classList.add("on");
@@ -400,22 +489,29 @@ $("showAtis").onchange = () => {
     $("atisText").classList.toggle("hidden", !$("showAtis").checked);
 };
 
-async function transmit() {
-  const text = $("say").value.trim();
-  if (!state || busy || talking || !text) return;
+async function postJSON(path, body) {
+  return api(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+}
+
+// Send one radio call: typed text, or recorded audio from push-to-talk.
+async function transmit({ text = "", audio = null, mime = "" } = {}) {
+  if (!state || busy || talking) return;
+  if (!audio && !text.trim()) return;
   unlockAudio();
-  busy = true; $("send").disabled = true; $("send").textContent = "…";
-  micClick(); $("txLight").classList.add("on"); setTimeout(() => $("txLight").classList.remove("on"), 400);
-  addMsg("pilot", `${state.callsign_display} → ${state.radio.active_freq}`, text);
-  $("say").value = "";
+  busy = true; updateTxButtons();
+  const meta = `${state.callsign_display} → ${state.radio.active_freq}`;
+  const pending = audio ? addMsg("pilot", meta, "🎤 (turning your speech into text…)")
+                        : addMsg("pilot", meta, text.trim());
   try {
     const form = new FormData();
     form.append("session_id", state.session_id);
     form.append("active_freq", state.radio.active_freq);
-    form.append("text", text);
+    form.append("text", text.trim());
     form.append("speech_rate", rate());
     form.append("want_audio", $("voiceMode").value === "radio");
+    if (audio) form.append("audio", audio, mime.includes("mp4") ? "ptt.mp4" : mime.includes("ogg") ? "ptt.ogg" : "ptt.webm");
     const r = await api("/api/transmit", { method: "POST", body: form });
+    if (pending) pending.querySelector(".meta + div").textContent = r.pilot_transcript || "(nothing heard)";
     state = r.state;
     showInstructor(r.instructor);
     const { audio_b64, ...rest } = r;
@@ -430,13 +526,153 @@ async function transmit() {
       addMsg("silent", "", "(no reply)");
     }
   } catch (e) {
+    if (pending && audio) pending.querySelector(".meta + div").textContent = "🎤 (not sent)";
     addMsg("sys", "", "Error: " + e.message);
   } finally {
-    busy = false; setTalking(false); $("say").focus();
+    busy = false; setTalking(false);
   }
 }
-$("send").onclick = transmit;
-$("say").addEventListener("keydown", (e) => { if (e.key === "Enter") transmit(); });
+$("send").onclick = () => { const t = $("say").value; $("say").value = ""; transmit({ text: t }); };
+$("say").addEventListener("keydown", (e) => { if (e.key === "Enter") $("send").onclick(); });
+
+// ---------- push-to-talk ----------
+let serverSTT = false;
+const browserSTT = browserRecognitionAvailable();
+api("/api/stt_status").then((s) => {
+  serverSTT = s.server;
+  const opt = (v) => $("micMode").querySelector(`option[value=${v}]`);
+  opt("server").disabled = !serverSTT;
+  opt("browser").disabled = !browserSTT;
+  $("micMode").value = serverSTT ? "server" : "browser";
+  micHelp();
+}).catch(() => {});
+function micHelp() {
+  const m = $("micMode").value;
+  $("micStatus").textContent =
+    m === "server" && serverSTT ? "Hold the button or SPACE while you talk, then let go."
+    : browserSTT ? "Using the browser's speech recognition (free, less accurate with aviation words). Works best in Chrome or Edge."
+    : "Speech isn't available in this browser yet — type your calls below.";
+}
+$("micMode").onchange = micHelp;
+
+createPTT({
+  button: $("ptt"),
+  getMode: () => ($("micMode").value === "server" && serverSTT ? "server" : "browser"),
+  canTransmit: () => {
+    if (!state) return false;
+    if (talking || busy) { $("micStatus").textContent = "Frequency busy — wait for the controller to finish."; return false; }
+    if ($("micMode").value === "browser" && !browserSTT && !serverSTT) return false;
+    return true;
+  },
+  onStart: () => { unlockAudio(); micClick(); $("txLight").classList.add("on"); $("micStatus").textContent = "🔴 Transmitting… let go when you're done."; },
+  onStop: () => { $("txLight").classList.remove("on"); micClick(); micHelp(); },
+  onAudio: (blob, mime) => transmit({ audio: blob, mime }),
+  onText: (text) => text ? transmit({ text }) : addMsg("sys", "", "Didn't catch anything — hold the button a little longer while you talk."),
+  onError: (msg) => addMsg("sys", "", msg),
+});
+
+// ---------- instruments ----------
+function renderInstruments() {
+  const i = state.instruments;
+  if (document.activeElement !== $("alt")) $("alt").value = i.altimeter.toFixed(2);
+  if (document.activeElement !== $("sqk")) $("sqk").value = i.xpdr_code;
+  document.querySelectorAll(".modes button").forEach((b) => b.classList.toggle("sel", b.dataset.m === i.xpdr_mode));
+}
+let instTimer = null;
+function sendInstruments(changes) {
+  if (!state) return;
+  Object.assign(state.instruments, changes);
+  renderInstruments();
+  clearTimeout(instTimer);
+  instTimer = setTimeout(async () => {
+    try { state = (await postJSON("/api/instruments", { session_id: state.session_id, ...state.instruments })).state; $("instNote").textContent = "Set these yourself — nobody does it for you."; }
+    catch (e) { $("instNote").textContent = "⚠️ " + e.message; }
+    render();
+  }, 250);
+}
+function nudgeAlt(d) { sendInstruments({ altimeter: Math.round((state.instruments.altimeter + d) * 100) / 100 }); }
+for (const [id, d] of [["altUp", 0.01], ["altDn", -0.01]]) {
+  let rep = null;
+  $(id).addEventListener("pointerdown", (e) => { e.preventDefault(); if (!state) return; nudgeAlt(d); rep = setInterval(() => nudgeAlt(d), 120); });
+  for (const ev of ["pointerup", "pointerleave", "pointercancel"]) $(id).addEventListener(ev, () => clearInterval(rep));
+}
+$("alt").addEventListener("change", () => {
+  const v = parseFloat($("alt").value);
+  if (state && v >= 28 && v <= 31) sendInstruments({ altimeter: Math.round(v * 100) / 100 });
+  else renderInstruments();
+});
+$("sqk").addEventListener("input", () => { $("sqk").value = $("sqk").value.replace(/[^0-7]/g, "").slice(0, 4); });
+$("sqk").addEventListener("change", () => {
+  if (state && /^[0-7]{4}$/.test($("sqk").value)) sendInstruments({ xpdr_code: $("sqk").value });
+  else { $("instNote").textContent = "Squawk codes are 4 digits, each 0–7."; renderInstruments(); }
+});
+document.querySelectorAll(".modes button").forEach((b) => b.onclick = () => sendInstruments({ xpdr_mode: b.dataset.m }));
+$("ident").onclick = () => { $("ident").classList.add("sel"); setTimeout(() => $("ident").classList.remove("sel"), 1500); };
+
+// ---------- end-of-lesson debrief ----------
+async function showDebrief() {
+  const g = state.grade;
+  const card = $("debriefCard");
+  const cls = g.passed ? "pass" : "fail";
+  const rows = g.items.map((i) => {
+    const why = [...i.missing.map((m) => "missing: " + m), ...i.errors].join(" · ") || i.note;
+    return `<tr><td>${esc(i.label)}<div class="why">${esc(why)}</div></td><td class="pts">${i.earned} / ${i.points}</td></tr>`;
+  }).join("") + g.deductions.map((d) => `<tr><td>${esc(d.reason)}</td><td class="pts">${d.points}</td></tr>`).join("");
+  const nextLevel = levels.find((l) => l.id === g.next_level_id);
+  card.innerHTML = `
+    <div class="gradeline"><div class="bigpct ${cls}">${g.percent}%</div>
+      <div><span class="badge ${cls}">${g.passed ? "PASSED" : "NOT YET"}</span>
+      <div style="color:var(--muted);font-size:13px;margin-top:6px">You need ${g.pass_percent}% to move on.</div></div></div>
+    <div id="dbText"><p style="color:var(--muted)">✍️ Your instructor is writing your debrief…</p></div>
+    <h3>Score sheet</h3><table class="rubric">${rows}</table>
+    <div class="row" style="margin-top:16px">
+      <button id="dbRetry">↻ Fly this level again</button>
+      ${nextLevel ? `<button class="primary" id="dbNext" ${g.passed ? "" : "disabled"}>Level ${nextLevel.number}: ${esc(nextLevel.title)} ▸</button>` : ""}
+      <button id="dbClose">Close</button>
+    </div>`;
+  $("debrief").classList.add("show");
+  $("dbClose").onclick = () => $("debrief").classList.remove("show");
+  $("dbRetry").onclick = () => { $("debrief").classList.remove("show"); startFlight(currentLevel.id); };
+  if (nextLevel) $("dbNext").onclick = () => { $("debrief").classList.remove("show"); $("level").value = nextLevel.id; startFlight(nextLevel.id); };
+
+  try {
+    const r = await postJSON("/api/debrief", { session_id: state.session_id });
+    const d = r.debrief;
+    const li = (a) => a.map((t) => `<li>${esc(t)}</li>`).join("");
+    $("dbText").innerHTML = `<p style="font-size:17px;font-weight:600">${esc(d.headline)}</p>
+      ${d.did_well.length ? `<h3>What you did right</h3><ul>${li(d.did_well)}</ul>` : ""}
+      ${d.mistakes.length ? `<h3>What to fix</h3>` + d.mistakes.map((m) => `<div class="mistake"><b>${esc(m.what)}</b>
+          <div>${esc(m.why_it_matters)}</div><div><i>Fix:</i> ${esc(m.how_to_fix)}</div>
+          <div class="say">Say: “${esc(m.say_instead)}”</div></div>`).join("") : ""}
+      <h3>Practice tip</h3><p>${esc(d.practice_tip)}</p>`;
+  } catch (e) {
+    $("dbText").innerHTML = `<p>Couldn't load the write-up (${esc(e.message)}). Your score sheet is below.</p>`;
+  }
+}
+
+function recordProgress(levelId, pct) {
+  progress[levelId] = Math.max(progress[levelId] || 0, pct);
+  localStorage.setItem("bbt-progress", JSON.stringify(progress));
+  fillLevels();
+}
+
+function unlocked(l) {
+  if (!l.requires) return true;
+  const req = levels.find((x) => x.id === l.requires);
+  return (progress[l.requires] || 0) >= (req?.pass_percent ?? 95);
+}
+
+function fillLevels() {
+  const keep = $("level").value;
+  $("level").innerHTML = levels.map((l) => {
+    const best = progress[l.id] != null ? ` — best ${progress[l.id]}%` : "";
+    const lock = unlocked(l) ? "" : " 🔒";
+    return `<option value="${l.id}" ${unlocked(l) ? "" : "disabled"}>Level ${l.number}: ${esc(l.title)}${best}${lock}</option>`;
+  }).join("");
+  if (keep && levels.find((l) => l.id === keep && unlocked(l))) $("level").value = keep;
+  const cur = levels.find((l) => l.id === $("level").value);
+  $("levelSummary").textContent = cur ? cur.summary : "";
+}
 
 $("next").onclick = async () => {
   unlockAudio();
@@ -448,31 +684,36 @@ $("next").onclick = async () => {
   $("nextMsg").textContent = r.message;
   if (r.moved) addMsg("sys", "", r.message);
   render();
+  if (state.complete && state.grade) {
+    recordProgress(state.level_id, state.grade.percent);
+    setTimeout(showDebrief, 3500);   // let the takeoff animation play first
+  }
 };
 
-$("start").onclick = async () => {
+$("start").onclick = () => startFlight($("level").value);
+$("level").onchange = fillLevels;
+
+async function startFlight(levelId) {
   try {
-    const r = await api("/api/session", {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ level_id: $("level").value, aircraft_type: $("actype").value,
-                             tail_number: $("tail").value, mode: $("mode").value }),
-    });
+    stopAudio();
+    const r = await postJSON("/api/session", { level_id: levelId, aircraft_type: $("actype").value,
+                                               tail_number: $("tail").value, mode: $("mode").value });
     unlockAudio();
     state = r.state; freqs = r.frequencies; diagramData = r.diagram;
+    currentLevel = levels.find((l) => l.id === levelId);
     $("log").innerHTML = ""; $("nextMsg").textContent = "";
     $("instr").textContent = "Your instructor's notes show up here after each call.";
     $("goals").innerHTML = r.level.goals.map((g) => `<li>${esc(g)}</li>`).join("");
-    $("say").disabled = $("send").disabled = $("next").disabled = false;
+    $("say").disabled = $("next").disabled = false;
+    busy = false; talking = false; updateTxButtons();
     addMsg("sys", "", `You are ${state.callsign_full}. ${r.level.summary}`);
     $("atisText").classList.add("hidden");
     render();
-    $("say").focus();
   } catch (e) { alert(e.message); }
-};
+}
 
-const levels = await api("/api/levels");
-$("level").innerHTML = levels.map((l) => `<option value="${l.id}">Level ${l.number}: ${esc(l.title)}</option>`).join("");
-$("levelSummary").textContent = levels[0]?.summary || "";
+levels = await api("/api/levels");
+fillLevels();
 </script>
 </body>
 </html>

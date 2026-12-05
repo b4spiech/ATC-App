@@ -1,0 +1,65 @@
+"""Exact checks for call elements the server can verify itself.
+
+The AI judges most of a call, but simple facts (did they say "Bad Brad Tower"? their call
+sign? the ATIS letter?) are checked here so the grade is fair and consistent.
+"""
+import re
+
+from app import phraseology as say
+from app.levels import Level
+from app.state import SessionState
+
+
+def normalize(text: str) -> str:
+    """'Cessna 12345, Runway 9' -> 'cessna one two three four five runway niner'."""
+    t = text.lower()
+    t = re.sub(r"\d", lambda m: " " + say.DIGIT_WORDS[m.group()] + " ", t)
+    t = re.sub(r"[^a-z ]", " ", t)
+    t = re.sub(r"\bnine\b", "niner", t)
+    t = re.sub(r"\bnovember\b", "", t)
+    return re.sub(r"\s+", " ", t).strip()
+
+
+def _has(text: str, phrase: str) -> bool:
+    return f" {normalize(phrase)} " in f" {normalize(text)} "
+
+
+def check_element(element: str, text: str, call_type: str, state: SessionState,
+                  level: Level) -> bool | None:
+    """True/False if this element can be checked exactly, None if the AI should decide."""
+    e = element.lower()
+    tail_words = normalize(state.tail_number.removeprefix("N"))
+    full = [state.callsign_full, f"{state.aircraft_type} {tail_words}", tail_words]
+    abbrev = [state.callsign_abbrev]
+    if e == "facility name":
+        name = level.airport.tower_name if call_type.startswith("tower") else level.airport.ground_name
+        return _has(text, name)
+    if e == "full call sign":
+        return any(_has(text, c) for c in full)
+    if e == "call sign":
+        return any(_has(text, c) for c in full + abbrev)
+    if e in ("atis letter", "current atis letter"):
+        return _has(text, f"information {state.atis.letter}") or _has(text, state.atis.letter)
+    if e == "runway":
+        return _has(text, f"runway {say.digits(state.atis.active_runway)}")
+    return None
+
+
+OMISSION_WORDS = re.compile(r"\b(missing|omit|omitted|did not say|didn't say|left out|forgot|"
+                            r"without|no (facility|call sign|atis|runway))\b", re.I)
+
+
+def fix_grading(expected: list[str], missing: list[str], errors: list[str], text: str,
+                call_type: str, state: SessionState, level: Level) -> tuple[list[str], list[str]]:
+    """Correct the AI's missing list with exact checks; drop 'errors' that are just omissions
+    (those already cost points through the missing list)."""
+    fixed = []
+    for element in expected:
+        exact = check_element(element, text, call_type, state, level)
+        if exact is None:
+            if element in missing:
+                fixed.append(element)
+        elif not exact:
+            fixed.append(element)
+    real_errors = [e for e in errors if not OMISSION_WORDS.search(e)]
+    return fixed, real_errors

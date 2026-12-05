@@ -30,6 +30,11 @@ class Settings(BaseSettings):
     tts_voice_atis: str = "en_US-amy-medium"
     voices_dir: str = "voices"
 
+    # Speech-to-text. Without an OpenAI key, the browser's built-in recognition is used.
+    openai_api_key: str = ""
+    stt_model: str = "gpt-transcribe"
+    max_audio_bytes: int = 3_000_000   # ~30 s of compressed audio
+
 
 @lru_cache
 def get_settings() -> Settings:

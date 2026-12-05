@@ -67,6 +67,10 @@ AIRBORNE = {P.DEPARTING, P.CLOSED_TRAFFIC, P.OUTBOUND_LEAVING, P.INBOUND, P.PATT
             P.DOWNWIND, P.BASE, P.FINAL, P.CLEARED_TO_LAND}
 
 
+# Only the world (the NEXT button) moves the airplane into these; the controller can't.
+WORLD_ONLY = {P.RUNUP, P.DEPARTING}
+
+
 def can_transition(old: Phase, new: Phase) -> bool:
     return old == new or new in ALLOWED[old]
 
@@ -103,6 +107,26 @@ class Radio(BaseModel):
     standby_freq: str
 
 
+class Instruments(BaseModel):
+    altimeter: float = 29.92          # Kollsman window, inches of mercury
+    xpdr_code: str = "1200"           # transponder squawk code
+    xpdr_mode: Literal["STBY", "ON", "ALT"] = "STBY"
+
+
+class CallScore(BaseModel):
+    """How the pilot did on the FIRST try of one kind of radio call."""
+    call_type: str
+    expected: list[str] = []
+    missing: list[str] = []
+    errors: list[str] = []
+    pilot_text: str = ""
+
+
+class Deduction(BaseModel):
+    reason: str
+    points: int
+
+
 class SessionState(BaseModel):
     session_id: str = Field(default_factory=lambda: uuid.uuid4().hex)
     level_id: str
@@ -115,16 +139,26 @@ class SessionState(BaseModel):
     contacted: list[str] = []               # facilities the pilot has talked to
 
     radio: Radio
+    instruments: Instruments = Field(default_factory=Instruments)
     atis: Atis
     phase: Phase = Phase.PARKED
     position_text: str = ""
     controlling_facility: Literal["ground", "tower"] | None = None
     clearances: list[Clearance] = []
     pending_readback: Clearance | None = None
-    history: list[Transmission] = []
+    history: list[Transmission] = []       # last 20, sent to the AI each turn
+    transcript: list[Transmission] = []    # whole flight, for the debrief
     score: Score = Field(default_factory=Score)
     complete: bool = False
     rejected_patches: int = 0
+
+    # Grading
+    atis_listened: bool = False
+    call_scores: dict[str, CallScore] = {}  # call type -> first attempt
+    deductions: list[Deduction] = []
+    checklist_misses: list[str] = []       # checklist items that blocked NEXT at least once
+    grade: dict | None = None
+    debrief: dict | None = None
 
     @property
     def callsign_full(self) -> str:
@@ -135,12 +169,15 @@ class SessionState(BaseModel):
         return say.callsign_abbrev(self.aircraft_type, self.tail_number)
 
     def log(self, who: str, text: str, facility: str | None = None, freq: str | None = None):
-        self.history.append(Transmission(who=who, text=text, facility=facility, freq=freq))
+        t = Transmission(who=who, text=text, facility=facility, freq=freq)
+        self.history.append(t)
         self.history = self.history[-20:]
+        if len(self.transcript) < 300:
+            self.transcript.append(t)
 
     def public(self) -> dict:
         """What the browser gets to see."""
-        data = self.model_dump(mode="json")
+        data = self.model_dump(mode="json", exclude={"transcript"})
         data["callsign_full"] = self.callsign_full
         data["callsign_abbrev"] = self.callsign_abbrev
         data["callsign_display"] = say.callsign_display(

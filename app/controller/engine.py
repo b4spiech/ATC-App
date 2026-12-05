@@ -12,11 +12,13 @@ import anthropic
 
 from app import phraseology as say
 from app.airport import normalize_freq
+from app.call_checks import fix_grading
 from app.config import get_settings
 from app.controller.prompt import system_prompt, turn_context
 from app.controller.schema import ControllerResponse
 from app.levels import Level
-from app.state import Clearance, Phase, SessionState, can_transition
+from app.state import (WORLD_ONLY, CallScore, Clearance, Deduction, Phase, SessionState,
+                       can_transition)
 
 log = logging.getLogger("atc.engine")
 
@@ -88,9 +90,9 @@ def validate(resp: ControllerResponse, state: SessionState, facility: str) -> No
                             "so the controller must respond (correct it or ask for readback).")
 
 
-def apply(resp: ControllerResponse, state: SessionState, facility: str) -> None:
+def apply(resp: ControllerResponse, state: SessionState, facility: str, level: Level) -> None:
     patch = resp.state_patch
-    if patch.phase:
+    if patch.phase and Phase(patch.phase) not in WORLD_ONLY:
         state.phase = Phase(patch.phase)
     if patch.position_text:
         state.position_text = patch.position_text
@@ -116,6 +118,16 @@ def apply(resp: ControllerResponse, state: SessionState, facility: str) -> None:
     if facility not in state.contacted:
         state.contacted.append(facility)
     state.callsign_confirmed = True
+
+    g = resp.grading
+    if g.call_type != "other" and g.call_type not in state.call_scores:
+        # Only the FIRST try counts toward the grade (like a checkride).
+        pilot_text = state.history[-1].text if state.history else ""
+        missing, errors = fix_grading(g.elements_expected, g.elements_missing, g.errors,
+                                      pilot_text, g.call_type, state, level)
+        state.call_scores[g.call_type] = CallScore(
+            call_type=g.call_type, expected=g.elements_expected, missing=missing,
+            errors=errors, pilot_text=pilot_text)
 
     d = resp.instructor.score_delta
     clamp = lambda v: max(-2, min(2, v))  # noqa: E731
@@ -162,6 +174,9 @@ def handle_transmission(state: SessionState, level: Level, freq: str, text: str)
     state.score.transmissions += 1
     state.log("pilot", text, facility=facility, freq=freq)
 
+    if facility in ("atis", None):
+        state.deductions.append(Deduction(
+            reason=f"Transmitted on {freq}, where no controller is listening", points=-3))
     if facility == "atis":
         result = _no_reply(state, text, freq,
                            "You transmitted on the ATIS frequency. ATIS is a recording — "
@@ -175,6 +190,7 @@ def handle_transmission(state: SessionState, level: Level, freq: str, text: str)
                            f"Ground is {level.airport.frequencies.ground}, "
                            f"Tower is {level.airport.frequencies.tower}.")
     elif sum(ch.isalpha() for ch in text) < 3:
+        state.deductions.append(Deduction(reason="Unreadable or empty transmission", points=-1))
         result = _say_again(state, level, facility, known_caller=False)
     else:
         result = _run_model(state, level, facility, freq, text)
@@ -212,7 +228,7 @@ def _run_model(state: SessionState, level: Level, facility: str, freq: str, text
             log.warning("patch rejected (attempt %d): %s", attempt + 1, e)
             error = str(e)
             continue
-        apply(resp, state, facility)
+        apply(resp, state, facility, level)
         out = resp.model_dump()
         out["latency_ms"] = {"llm": sum(u["llm_ms"] for u in usage_all)}
         out["usage"] = usage_all

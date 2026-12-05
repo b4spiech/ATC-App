@@ -53,6 +53,17 @@ class Instructor(Strict):
     score_delta: ScoreDelta
 
 
+CallType = Literal["ground_taxi_request", "taxi_readback", "crossing_request",
+                   "crossing_readback", "tower_departure_request", "takeoff_readback", "other"]
+
+
+class Grading(Strict):
+    call_type: CallType
+    elements_expected: list[str]
+    elements_missing: list[str]
+    errors: list[str]
+
+
 class ControllerResponse(Strict):
     respond: bool
     facility: Literal["ground", "tower"]
@@ -60,4 +71,5 @@ class ControllerResponse(Strict):
     display_text: str
     state_patch: StatePatch
     readback_eval: ReadbackEval
+    grading: Grading
     instructor: Instructor

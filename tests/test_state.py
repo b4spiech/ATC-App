@@ -1,8 +1,8 @@
 from fastapi.testclient import TestClient
 
 from app.controller.engine import PatchRejected, validate
-from app.controller.schema import (ControllerResponse, Instructor, ReadbackEval, ScoreDelta,
-                                   StatePatch)
+from app.controller.schema import (ControllerResponse, Grading, Instructor, ReadbackEval,
+                                   ScoreDelta, StatePatch)
 from app.main import app
 from app.state import Phase, can_transition
 
@@ -25,6 +25,7 @@ def _resp(phase=None, respond=True, spoken="Cessna One Two Three Four Five, say 
                                new_clearance=None, callsign_abbreviated=None),
         readback_eval=ReadbackEval(required=rb_required, items_expected=[], items_heard=[],
                                    items_missing=[], correct=rb_correct),
+        grading=Grading(call_type="other", elements_expected=[], elements_missing=[], errors=[]),
         instructor=Instructor(summary="", went_well=[], fix=[], example_call="", next_hint="",
                               score_delta=ScoreDelta(phraseology=0, readback=0, situational=0)),
     )
@@ -71,3 +72,13 @@ def test_atis_and_unused_frequency_get_no_reply():
         body = r.json()
         assert body["respond"] is False
         assert body["instructor"]["summary"]
+
+
+def test_controller_cannot_move_airplane_into_the_air():
+    from app.controller.engine import apply
+    from app.levels import LEVEL_1
+    from app.main import SESSIONS
+    state = SESSIONS[_session()["session_id"]]
+    state.phase = Phase.CLEARED_FOR_TAKEOFF
+    apply(_resp(phase="DEPARTING", respond=False, spoken=""), state, "tower", LEVEL_1)
+    assert state.phase == Phase.CLEARED_FOR_TAKEOFF

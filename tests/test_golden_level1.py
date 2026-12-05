@@ -20,7 +20,7 @@ GND, TWR = "121.9", "118.7"
 
 
 def new_state(phase=Phase.PARKED) -> SessionState:
-    atis = generate_atis(LEVEL_1.airport, seed=11)
+    atis = generate_atis(LEVEL_1.airport, letter_index=0, seed=11)   # information Alpha
     atis.wind_dir, atis.wind_kt, atis.gust_kt, atis.active_runway = 260, 8, None, "27"
     atis.altimeter = 29.92
     s = SessionState(level_id=LEVEL_1.id, radio=Radio(active_freq=GND, standby_freq=TWR),
