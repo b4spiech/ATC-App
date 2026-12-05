@@ -271,7 +271,8 @@ Copy [`.env.example`](.env.example) to `.env`.
 | `ANTHROPIC_EFFORT` | `low` | How hard the model thinks (`low` / `medium` / `high`) |
 | `ANTHROPIC_THINKING` | `adaptive` | `disabled` is faster on Haiku but less accurate; Sonnet 5.5 requires `adaptive` |
 | `DEBUG` | `true` | Shows the `/dev` page |
-| `APP_PASSCODE` | empty | (Phase 5) passcode so strangers can't spend your API credits |
+| `APP_PASSCODE` | empty | Password visitors must enter (shows a login page). **Required on Railway**: without it the deployed app refuses all requests, so strangers can't spend your API credits |
+| `SESSION_SECRET` | derived | Optional: signs the 30-day login cookie |
 | `OPENAI_API_KEY`, `STT_MODEL`, `TTS_*` | | (Phase 2) speech-to-text and voices |
 
 ---
@@ -305,13 +306,20 @@ tests/
 | Route | What it does |
 |---|---|
 | `GET /dev` | Text trainer page (only when `DEBUG=true`) |
-| `GET /healthz` | Health check for deployment |
+| `GET /healthz` | Health check for deployment (no login needed) |
+| `GET/POST /login` | Password page |
 | `GET /api/levels` | List of levels |
 | `POST /api/session` | Start a flight (level, aircraft type, tail number, mode) |
 | `GET /api/session/{id}` | Current state |
 | `POST /api/transmit` | Send a radio call (`session_id`, `active_freq`, `text`) |
 | `POST /api/radio` | Change active/standby frequencies |
 | `POST /api/next` | The NEXT button |
+
+## Deploying to Railway
+
+The `dev` branch deploys to Railway. [`railway.json`](railway.json) holds the start command
+and health check, and [`.python-version`](.python-version) pins Python 3.12. In Railway →
+Variables, set `ANTHROPIC_API_KEY` and `APP_PASSCODE`. Never put them in git.
 
 Sessions are kept in memory for now (a server restart clears them). There's a limit of 20
 transmissions per minute per session and 500 characters per call.

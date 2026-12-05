@@ -14,7 +14,12 @@ class Settings(BaseSettings):
     # misses rules more often; Sonnet 5.5 / Opus 5.5 reject "disabled".
     anthropic_thinking: str = "adaptive"
     debug: bool = True
+    # If set, visitors must enter this password before using the app.
     app_passcode: str = ""
+    # Signs the login cookie. If empty, one is derived from the passcode + API key.
+    session_secret: str = ""
+    # Railway sets this automatically. When present, the app refuses to run without a passcode.
+    railway_environment: str = ""
 
     max_text_chars: int = 500
 

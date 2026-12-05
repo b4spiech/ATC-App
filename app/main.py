@@ -5,11 +5,12 @@ import time
 from collections import deque
 from pathlib import Path
 
-from fastapi import FastAPI, Form, HTTPException
+from fastapi import FastAPI, Form, HTTPException, Request
 from fastapi.responses import FileResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
+from app import auth
 from app import phraseology as say
 from app.atis import generate_atis
 from app.config import get_settings
@@ -22,6 +23,7 @@ STATIC = Path(__file__).resolve().parent.parent / "static"
 
 app = FastAPI(title="Bad Brad Tower")
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
+app.middleware("http")(auth.gate)
 
 # In-memory sessions (Postgres comes in Phase 4).
 SESSIONS: dict[str, SessionState] = {}
@@ -50,6 +52,16 @@ def rate_limit(session_id: str) -> None:
 @app.get("/healthz")
 def healthz():
     return {"ok": True}
+
+
+@app.get("/login")
+def login_form():
+    return auth.login_page()
+
+
+@app.post("/login")
+def login(request: Request, password: str = Form("")):
+    return auth.check_login(request, password)
 
 
 @app.get("/")
