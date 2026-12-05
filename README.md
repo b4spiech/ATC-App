@@ -1,57 +1,339 @@
 # Bad Brad Tower — ATC Radio Trainer
 
-Practice talking to Air Traffic Control at the fictional Bad Brad Municipal Airport (BBM).
-You are the pilot; the app is Bad Brad Ground and Bad Brad Tower.
+A web app that teaches a student pilot how to talk to Air Traffic Control (ATC).
 
-**Status: Phase 1 (text only), Level 1.** Type your radio calls on the `/dev` page.
-Voice, push-to-talk and the radio sound come in Phase 2.
+**You are the pilot. The app is the controller.** You make radio calls to *Bad Brad Ground*
+and *Bad Brad Tower* at the fictional **Bad Brad Municipal Airport (BBM)**, and an AI
+controller answers the way a real FAA tower controller at a small (Class D) airport would:
+short, standard phrases, correct numbers, and strict about readbacks.
 
-## Run it (GitHub Codespaces)
+Coaching never happens on the radio. A separate **instructor panel** explains what you did
+well, what to fix, and what a good pilot would have said.
+
+---
+
+## Contents
+
+1. [Project status](#project-status)
+2. [Quick start](#quick-start-github-codespaces)
+3. [Flying Level 1](#flying-level-1-first-taxi-and-takeoff)
+4. [How it works](#how-it-works)
+5. [The airport](#the-airport-level-1)
+6. [Radio rules the controller follows](#radio-rules-the-controller-follows)
+7. [Design decisions (and why)](#design-decisions-and-why)
+8. [Testing](#testing)
+9. [What we measured](#what-we-measured)
+10. [Settings](#settings-env)
+11. [Project layout](#project-layout)
+12. [Roadmap](#roadmap)
+
+---
+
+## Project status
+
+| Phase | What | Status |
+|---|---|---|
+| 1 | Text-only controller "brain", Level 1, `/dev` text trainer, tests | ✅ Done |
+| 2 | Voice: push-to-talk, speech-to-text, Piper voices, radio sound effects | Next |
+| 3 | Airport diagram, ATIS audio, more levels, student vs. checkride modes | Planned |
+| 4 | Simulated traffic, scoring debrief, Postgres, progress page | Planned |
+| 5 | Docker + Railway deploy, passcode gate, polish | Planned |
+
+Right now you **type** your radio calls. Voice comes in Phase 2.
+
+---
+
+## Quick start (GitHub Codespaces)
 
 ```bash
+# 1. Make a Python 3.12 virtual environment and install packages
 /usr/bin/python3.12 -m venv --without-pip .venv
 /usr/bin/python3.12 -m pip --python .venv/bin/python install -r requirements.txt
-cp .env.example .env        # then put your ANTHROPIC_API_KEY in .env
+
+# 2. Add your API key
+cp .env.example .env          # then edit .env and set ANTHROPIC_API_KEY=...
+
+# 3. Start the server
 .venv/bin/uvicorn app.main:app --reload --port 8000
 ```
 
-Open the forwarded port 8000 (Codespaces gives you an HTTPS URL; the microphone in
-Phase 2 only works on HTTPS or localhost) and go to `/dev`.
+Open the **Ports** tab in Codespaces, open the forwarded address for port **8000**, and go
+to **`/dev`**.
 
-## Level 1: First Taxi and Takeoff
+> Why the odd venv command? The Codespace's Python 3.12 doesn't ship `ensurepip`, so we
+> make the venv without pip and install into it using the system pip.
+>
+> Codespaces gives you an **HTTPS** address. That matters in Phase 2: browsers only allow
+> the microphone on HTTPS or `localhost`.
 
-One runway (9/27), one taxiway (Alpha), the Bad Brad Aviation FBO at midfield.
+**Never commit `.env`.** It holds your secret key. `.gitignore` already excludes it.
 
-1. Flip to **127.65** and press *Listen to ATIS*. Note the letter (Alpha, Bravo…).
-2. Set **121.9** (Ground), flip it to ACTIVE, and request taxi:
-   *"Bad Brad Ground, Cessna One Two Three Four Five, at Bad Brad Aviation, VFR departure to the west, with information Alpha."*
-3. Read back the runway and route. A correct readback gets **no reply** — that's normal.
-4. Press **NEXT** to taxi to the run-up area, then **NEXT** to the hold-short line.
-5. Switch to **118.7** (Tower) and say you're ready for departure.
-6. Read back the takeoff clearance, press **NEXT**, and you're flying.
+---
 
-## Tests
+## Flying Level 1: First Taxi and Takeoff
 
-```bash
-.venv/bin/python -m pytest -q             # everything (golden tests need ANTHROPIC_API_KEY)
-.venv/bin/python -m pytest -q -m golden -s  # just the real-API rule checks, with transcripts
-```
+You start parked at **Bad Brad Aviation** (the FBO) with the radio tuned to the ATIS.
 
-## Settings (`.env`)
-
-| Variable | Default | What it does |
+| Step | What to do | What you should hear |
 |---|---|---|
-| `ANTHROPIC_API_KEY` | — | Required |
-| `ANTHROPIC_MODEL` | `claude-haiku-5-5` | Also works with `claude-sonnet-5-5` |
-| `ANTHROPIC_EFFORT` | `low` | How hard the model thinks; lower is faster |
-| `ANTHROPIC_THINKING` | `adaptive` | `disabled` is faster on Haiku but less accurate; Sonnet 5.5 needs `adaptive` |
-| `DEBUG` | `true` | Shows the `/dev` page |
+| 1 | With **127.65** active, press **Listen to ATIS**. Note the letter (Alpha, Bravo…), the runway and the altimeter. | (the ATIS text appears) |
+| 2 | Press **GND** to set 121.9 in standby, then **⇄** to make it active. | |
+| 3 | *"Bad Brad Ground, Cessna One Two Three Four Five, at Bad Brad Aviation, VFR departure to the west, with information Alpha."* | *"Cessna One Two Three Four Five, Bad Brad Ground, runway two seven, taxi via Alpha."* |
+| 4 | Read it back: *"Runway two seven, taxi via Alpha, Cessna One Two Three Four Five."* | **Nothing.** A correct readback gets silence, just like real life. |
+| 5 | Press **NEXT** (taxi to the run-up area), then **NEXT** (stop at the hold-short line). | |
+| 6 | Switch to **118.7** (TWR). *"Bad Brad Tower, Cessna One Two Three Four Five, holding short runway two seven, ready for departure, departing to the west."* | *"…, Bad Brad Tower, wind two six zero at eight, runway two seven, cleared for takeoff, fly runway heading."* |
+| 7 | Read back: *"Runway two seven, cleared for takeoff, Cessna One Two Three Four Five."* Then **NEXT**. | You're airborne. Level complete! 🎉 |
+
+Things to try on purpose, to see how a real controller reacts:
+
+- Say **"Roger"** instead of reading back → *"read back runway assignment."*
+- Read back the **wrong runway** → *"Negative, runway two seven, taxi via Alpha."*
+- Leave out the **ATIS letter** → the controller adds the wind and altimeter for you.
+- Ask **Ground** for takeoff → *"contact tower one one eight point seven."*
+- Call **Tower** while still taxiing → *"verify holding short runway two seven."* (no clearance)
+- Talk on the **ATIS** frequency or a random one → silence, and the instructor explains why.
+- Shorten your call sign before the controller does → the instructor flags it.
+
+---
 
 ## How it works
 
-- `app/airport.py` — airport facts (the controller may only use these)
-- `app/atis.py` — random Michigan weather and the ATIS broadcast
-- `app/state.py` — the session and the phase machine (the server decides what's legal)
-- `app/levels.py` — levels and what the NEXT button does
-- `app/controller/` — the AI controller: prompt, response schema, and engine
-- `app/phraseology.py` — how numbers and call signs are spoken ("one two one point niner")
+```
+You type a call ──► POST /api/transmit ──► engine.py
+                                            │
+          ┌─────────────────────────────────┤
+          │ 1. Which facility owns this frequency?   (ATIS / unused → no reply)
+          │ 2. Ask the AI controller (Claude) with:
+          │      • cached system prompt  = radio rules + airport data
+          │      • per-turn message      = current state + your words
+          │ 3. Claude answers in a fixed JSON shape (structured output)
+          │ 4. Server VALIDATES the proposed state change
+          │      illegal? → reject, retry once → still bad? → "say again"
+          │ 5. Apply the change, update score, log the transmission
+          ▼
+Reply: controller text (written + spoken form), instructor feedback, new state
+```
+
+### The server is the boss, not the AI
+
+The AI **proposes** what happens next (for example, "the plane is now taxiing"). The server
+checks it against a table of allowed moves in [`app/state.py`](app/state.py). For example,
+`PARKED → CLEARED_TO_LAND` is impossible, so it's rejected. Only Tower can clear for takeoff,
+and only when the plane is holding short or lined up. That keeps the simulation honest even
+if the AI makes a mistake.
+
+### The NEXT button
+
+There's no flight simulator, so the **NEXT** button moves the airplane through the world
+(taxi → run-up → hold-short line → airborne). It **never talks for you**. If you haven't got
+the clearance you need, NEXT does nothing and tells you why.
+
+### Two voices that never mix
+
+Every AI reply has two separate parts:
+
+- **Radio** (`spoken_text` / `display_text`): 100% controller. No praise, no teaching.
+- **Instructor** (`summary`, `went_well`, `fix`, `example_call`, `next_hint`, `score_delta`):
+  friendly coaching in plain language.
+
+`spoken_text` spells everything as it's said ("one two one point niner") for the
+text-to-speech in Phase 2. `display_text` uses digits ("121.9") for the log.
+
+---
+
+## The airport (Level 1)
+
+All airport facts live in [`app/airport.py`](app/airport.py). The controller is told it
+may only use what's there, so it can't invent taxiways or frequencies.
+
+```
+          [Bad Brad Aviation ramp / FBO]
+                       |
+   (run-up)            |              (run-up)
+  ==A=================A=================A==   <- Taxiway Alpha (north side, full length)
+   |hold short                  hold short|
+  [9]=========== RUNWAY 9/27 ===========[27]
+  west end                          east end
+```
+
+| Item | Value |
+|---|---|
+| Airspace | Class D, surface to 2,500 ft AGL (3,200 ft MSL), 4 NM radius |
+| Field elevation / pattern altitude | 700 ft MSL / 1,700 ft MSL |
+| Runway | 9/27, 5,000 × 100 ft, left traffic both ways |
+| Taxiway | Alpha, full-length parallel, joins the runway at both ends |
+| ATIS / Ground / Tower | 127.65 / 121.9 / 118.7 |
+| Reporting points | the water tower (6 NM NE), the quarry (5 NM SW), the Meijer (4 NM N), the highway interchange (7 NM W), the stadium (6 NM SE) |
+
+Later levels will use a bigger version of the airport (crosswind runway 18/36, taxiways
+Bravo and Charlie, runway crossings).
+
+### ATIS
+
+[`app/atis.py`](app/atis.py) makes up believable Michigan weather for the current month:
+wind, visibility, clouds, temperature, altimeter and a NOTAM. It picks the runway most lined
+up with the wind (calm wind → Runway 27). The broadcast follows the FAA format, ending with
+*"Advise on initial contact you have information Alpha."*
+
+---
+
+## Radio rules the controller follows
+
+These come from the FAA **Aeronautical Information Manual (AIM) Chapter 4** and **FAA Order
+JO 7110.65**. US (FAA) phraseology, not ICAO. The full list is in
+[`app/controller/prompt.py`](app/controller/prompt.py).
+
+- **Brief:** usually under 20 words. No "please", no chit-chat, no explanations.
+- **Call sign first.** On the first reply, the facility name comes next: *"Cessna One Two
+  Three Four Five, Bad Brad Ground, …"*
+- **Numbers digit by digit:** "runway two seven", "one two one point niner", 9 = "niner",
+  altimeter "two niner niner two", wind "two six zero at eight".
+- **Call signs:** full call sign on first contact. Only after the *controller* shortens it
+  ("Cessna Three Four Five") may the pilot shorten it too.
+- **Readbacks:** runway assignments, hold-short instructions, line up and wait and runway
+  crossings **must** be read back. A wrong readback gets *"Negative, …"*. A correct one gets
+  silence.
+- **Takeoff clearance:** runway first, then the clearance: *"runway two seven, cleared for
+  takeoff."*
+- **Ground vs. Tower:** Ground handles taxiing, Tower handles runways and the air. Call the
+  wrong one and you're sent to the right frequency.
+- **Never:** invent airport features, answer off-topic chatter (*"say request"*), or say
+  non-standard things like "wrong frequency" or "great job".
+
+Helpers in [`app/phraseology.py`](app/phraseology.py) turn numbers into spoken form. There's
+also a safety net: if the AI accidentally leaves a digit in `spoken_text`, the server spells
+it out.
+
+---
+
+## Design decisions (and why)
+
+Before writing any code we read the full spec and checked it against the **current** API
+docs. A few things in the original plan wouldn't have worked, so we changed them:
+
+| Original plan | What we did | Why |
+|---|---|---|
+| Forced tool call for the AI's answer | **Structured outputs** (`client.messages.parse(output_format=ControllerResponse)`) | Forced tool calls are rejected by `claude-sonnet-5-5`, so switching models would break. Structured outputs guarantee the JSON shape on both Haiku 5.5 and Sonnet 5.5. |
+| Temperature 0.2–0.4 for consistency | No temperature setting | Haiku 5.5 and Sonnet 5.5 reject non-default temperatures. Consistency comes from strict rules, the fixed schema and server checks instead. |
+| — | `effort: low` + adaptive thinking | Fast enough, and accurate. With thinking off, a test failed (see below). |
+| Prompt caching | Kept: the big rules + airport prompt is cached | Saves time and money. It's identical every turn, so it stays cached. |
+| `piper` Python module | `piper_tts` (Phase 2) | Piper 1.9 renamed the module. |
+| `whisper-1` / `gpt-4o-transcribe` | `gpt-transcribe` (Phase 2) | The old models shut down Feb 26, 2027 (confirmed on OpenAI's deprecations page). |
+| Bigger airport for the first lesson | **Level 1** = one runway, one taxiway | Start simple, add complexity level by level. |
+| Phases list | Added `RUNUP`; touch-and-go/option will be a type of landing clearance | The original list had no run-up step and no touch-and-go state. |
+| Ground vs. pilot handoff | The pilot switches to Tower on their own when ready | Common at Class D airports. Ground says "contact tower" only if you call Ground for takeoff. |
+| Tower hours 0600–2200 | Tower is always open in the sim | Simpler for practice. The hours are still in the airport data. |
+
+---
+
+## Testing
+
+```bash
+.venv/bin/python -m pytest -q                # all 22 tests
+.venv/bin/python -m pytest -q -m golden -s   # only the real-AI tests, printing each exchange
+```
+
+- **Unit tests** (no API needed): number formatting (`29.92 → "two niner niner two"`,
+  `121.9 → "one two one point niner"`), call signs (`N734BK → "Piper Seven Three Four Bravo
+  Kilo"`), N-number validation (no I or O, max 5 characters), ATIS text, runway selection,
+  the phase machine, the NEXT button, and the ATIS/unused frequency silence.
+- **Golden tests** ([`tests/test_golden_level1.py`](tests/test_golden_level1.py)) call the real
+  AI and check the rules above: runway before "cleared for takeoff", silence on a correct
+  readback, "Negative" on a wrong one, wind and altimeter when the ATIS letter is missing,
+  handoffs between Ground and Tower, and no takeoff clearance while still taxiing. They're
+  skipped automatically if `ANTHROPIC_API_KEY` isn't set. With Haiku a full run costs a
+  fraction of a cent.
+
+---
+
+## What we measured
+
+| Setting | Reply time | Accuracy |
+|---|---|---|
+| Thinking adaptive, effort low (**current**) | ~3–8 s | 8/8 golden tests pass |
+| Thinking disabled | ~3–4 s | 7/8: forgot wind/altimeter once, said "wrong frequency" |
+
+Prompt caching works: about 6,600 tokens are read from cache each turn. Most of the wait is
+the AI writing the long instructor feedback. The goal is **under 2.5 s**, so Phase 2 plans
+to **split each turn into two calls**: a short radio-only call (so you hear the controller
+fast) and a separate instructor call that shows up a moment later.
+
+---
+
+## Settings (`.env`)
+
+Copy [`.env.example`](.env.example) to `.env`.
+
+| Variable | Default | What it does |
+|---|---|---|
+| `ANTHROPIC_API_KEY` | — | **Required.** Your Anthropic API key |
+| `ANTHROPIC_MODEL` | `claude-haiku-5-5` | Fast and cheap. `claude-sonnet-5-5` also works |
+| `ANTHROPIC_EFFORT` | `low` | How hard the model thinks (`low` / `medium` / `high`) |
+| `ANTHROPIC_THINKING` | `adaptive` | `disabled` is faster on Haiku but less accurate; Sonnet 5.5 requires `adaptive` |
+| `DEBUG` | `true` | Shows the `/dev` page |
+| `APP_PASSCODE` | empty | (Phase 5) passcode so strangers can't spend your API credits |
+| `OPENAI_API_KEY`, `STT_MODEL`, `TTS_*` | | (Phase 2) speech-to-text and voices |
+
+---
+
+## Project layout
+
+```
+app/
+  main.py               Web server: pages and API routes
+  config.py             Settings from .env
+  airport.py            Airport facts — the only facts the controller may use
+  atis.py               Weather generator + ATIS broadcast text
+  phraseology.py        How numbers, call signs and weather are spoken
+  state.py              Session state + phase machine (what moves are legal)
+  levels.py             Levels: start position, goals, what NEXT does
+  controller/
+    prompt.py           The controller's rules + per-turn context
+    schema.py           The exact JSON shape the AI must answer with
+    engine.py           Calls the AI, validates, retries, applies changes
+static/
+  dev.html              Text trainer page (radio, transcript, instructor, NEXT)
+tests/
+  test_phraseology.py   Numbers and call signs
+  test_atis.py          ATIS text and runway choice
+  test_state.py         Phase machine, sessions, NEXT, silent frequencies
+  test_golden_level1.py Real-AI rule checks for Level 1
+```
+
+### API routes
+
+| Route | What it does |
+|---|---|
+| `GET /dev` | Text trainer page (only when `DEBUG=true`) |
+| `GET /healthz` | Health check for deployment |
+| `GET /api/levels` | List of levels |
+| `POST /api/session` | Start a flight (level, aircraft type, tail number, mode) |
+| `GET /api/session/{id}` | Current state |
+| `POST /api/transmit` | Send a radio call (`session_id`, `active_freq`, `text`) |
+| `POST /api/radio` | Change active/standby frequencies |
+| `POST /api/next` | The NEXT button |
+
+Sessions are kept in memory for now (a server restart clears them). There's a limit of 20
+transmissions per minute per session and 500 characters per call.
+
+---
+
+## Roadmap
+
+- **Phase 2: Voice.** Hold SPACE or the on-screen button to talk. Speech-to-text uses
+  OpenAI `gpt-transcribe`. Controller voices come from Piper (a different voice for Ground and
+  Tower), with a radio filter, static and squelch clicks. The frequency is busy while the
+  controller talks. Plus the two-call latency split above.
+- **Phase 3: Airport and ATIS.** SVG airport diagram with your airplane, ATIS you can listen
+  to, ATIS updates, more levels (VFR departure leaving Class D, arrival from the water tower),
+  and checkride mode (no frequency shortcut buttons, no hints).
+- **Phase 4: Traffic and scoring.** Other airplanes on frequency, sequencing ("number two
+  following a Cherokee"), go-arounds, a debrief with scores, Postgres, and a progress page.
+- **Phase 5: Deploy.** Docker image with the Piper voices built in, Railway hosting, passcode
+  gate, rate limits, mobile layout.
+
+### Adding a level
+
+Add a `Level(...)` to [`app/levels.py`](app/levels.py) with its airport, start phase and
+position, starting frequencies, goals, and `next_steps` (what NEXT does in each phase).
+Register it in `LEVELS`. Then add golden tests for the behavior that level teaches.
