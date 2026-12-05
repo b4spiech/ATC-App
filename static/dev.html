@@ -17,9 +17,38 @@
   header h1 { margin: 0; font-size: 20px; letter-spacing: .5px; }
   header h1 span { color: var(--amber); }
   header .sub { color: var(--muted); }
-  main { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(300px, 1fr); gap: 16px;
-         padding: 16px 20px; max-width: 1300px; }
-  @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+  main { display: grid; gap: 16px; padding: 16px 20px;
+         grid-template-columns: minmax(0, 1.25fr) minmax(300px, 0.9fr) minmax(420px, 1.25fr);
+         grid-template-areas: "left side map"; align-items: start; }
+  main > .left { grid-area: left; } main > aside { grid-area: side; } main > .mapcol { grid-area: map; }
+  .mapcol { position: sticky; top: 12px; }
+  @media (max-width: 1450px) {
+    main { grid-template-columns: minmax(0, 1.3fr) minmax(320px, 1fr);
+           grid-template-areas: "left map" "left side"; }
+  }
+  @media (max-width: 900px) {
+    main { grid-template-columns: 1fr; grid-template-areas: "left" "map" "side"; }
+    .mapcol { position: static; }
+  }
+  #map { width: 100%; height: auto; display: block; border-radius: 6px; }
+  .map-label { fill: #dfe6ea; font: 600 12px system-ui, sans-serif; }
+  .map-small { fill: #8a979f; font: 10px system-ui, sans-serif; }
+  .map-sign { fill: #f2c200; font: 700 10px system-ui, sans-serif; }
+  .map-rwy { fill: #fff; font: 700 13px ui-monospace, monospace; }
+  .map-rwy.active { fill: #39d98a; }
+  .map-activity { fill: #ffb547; font: 600 14px system-ui, sans-serif; }
+  .maphint { color: var(--muted); font-size: 12px; margin-top: 6px; }
+
+  .lights { display: flex; gap: 10px; align-items: center; font-size: 11px; color: var(--muted); }
+  .light { width: 10px; height: 10px; border-radius: 50%; background: #333; display: inline-block;
+           margin-right: 4px; vertical-align: -1px; }
+  .light.rx.on { background: var(--green); box-shadow: 0 0 8px var(--green); }
+  .light.tx.on { background: var(--red); box-shadow: 0 0 8px var(--red); }
+  .replay { background: none; border: none; padding: 0 0 0 6px; cursor: pointer; font-size: 13px; }
+  .sound { display: flex; gap: 14px; flex-wrap: wrap; align-items: center; margin-top: 12px;
+           font-size: 13px; color: var(--muted); }
+  .sound input[type=range] { width: 90px; vertical-align: middle; padding: 0; }
+  #voiceStatus { font-size: 12px; }
   .panel { background: var(--panel); border: 1px solid var(--edge); border-radius: 8px;
            padding: 14px; margin-bottom: 16px; }
   .panel h2 { margin: 0 0 10px; font-size: 13px; text-transform: uppercase; letter-spacing: 1px;
@@ -90,7 +119,7 @@
 </header>
 
 <main>
-  <section>
+  <section class="left">
     <div id="setup" class="panel">
       <h2>New flight</h2>
       <div class="row">
@@ -133,6 +162,20 @@
           <button data-f="atis">ATIS</button> <button data-f="ground">GND</button>
           <button data-f="tower">TWR</button>
         </div>
+        <div class="lights"><span><i class="light tx" id="txLight"></i>TX</span>
+                            <span><i class="light rx" id="rxLight"></i>RX</span></div>
+      </div>
+      <div class="sound">
+        <label>Voice
+          <select id="voiceMode">
+            <option value="radio">Radio voice</option>
+            <option value="browser">Browser voice</option>
+            <option value="off">Off (text only)</option>
+          </select></label>
+        <label>Speed <input type="range" id="rate" min="0.9" max="1.3" step="0.05" value="1.1">
+          <span id="rateVal">1.1×</span></label>
+        <label>Static <input type="range" id="static" min="0" max="1" step="0.1" value="0.4"></label>
+        <span id="voiceStatus"></span>
       </div>
     </div>
 
@@ -163,8 +206,9 @@
 
     <div class="panel" id="atisPanel">
       <h2>ATIS 127.65</h2>
-      <div class="row"><button id="listen">Listen to ATIS</button>
-        <span class="sub" style="color:var(--muted)">(tune 127.65 as ACTIVE first)</span></div>
+      <div class="row"><button id="listen">▶ Listen to ATIS</button>
+        <label><input type="checkbox" id="showAtis" checked> show text</label>
+        <span class="sub" style="color:var(--muted);font-size:12px">(tune 127.65 as ACTIVE first)</span></div>
       <p id="atisText" class="hidden"></p>
     </div>
 
@@ -179,11 +223,69 @@
       </details>
     </div>
   </aside>
+
+  <section class="mapcol">
+    <div class="panel">
+      <h2>Airport map — Bad Brad Municipal</h2>
+      <svg id="map" viewBox="0 0 600 360" role="img" aria-label="Airport map with your airplane"></svg>
+      <div class="maphint">Green runway number = active runway. Dashed green line = your taxi route.
+        Blue arrow = wind direction.</div>
+    </div>
+  </section>
 </main>
 
 <script type="module">
+import { createDiagram } from "/static/diagram.js";
+import { unlockAudio, micClick, playRadio, speakBrowser, stopAudio } from "/static/radio-fx.js";
+
 const $ = (id) => document.getElementById(id);
-let state = null, freqs = null, busy = false;
+let state = null, freqs = null, diagramData = null, busy = false, talking = false;
+const map = createDiagram($("map"));
+
+// ---------- sound settings (remembered in this browser) ----------
+const prefs = JSON.parse(localStorage.getItem("bbt-sound") || "{}");
+$("voiceMode").value = prefs.voice || "radio";
+$("rate").value = prefs.rate || 1.1;
+$("static").value = prefs.static ?? 0.4;
+const rate = () => Number($("rate").value);
+const staticLevel = () => Number($("static").value);
+function savePrefs() {
+  $("rateVal").textContent = rate().toFixed(2).replace(/0$/, "") + "×";
+  localStorage.setItem("bbt-sound", JSON.stringify({ voice: $("voiceMode").value, rate: rate(), static: staticLevel() }));
+}
+["voiceMode", "rate", "static"].forEach((id) => $(id).addEventListener("input", savePrefs));
+savePrefs();
+
+async function checkVoice() {
+  try {
+    const s = await api("/api/tts_status");
+    $("voiceStatus").textContent = s.ready ? "🟢 radio voices ready"
+      : s.error ? "🟠 radio voices failed — using browser voice" : "🟡 radio voices loading…";
+    if (!s.ready && !s.error) setTimeout(checkVoice, 3000);
+    return s.ready;
+  } catch { return false; }
+}
+checkVoice();
+
+// Play a controller transmission. While it plays the frequency is busy: you can't transmit
+// (in real life two people talking at once just makes a squeal).
+async function speak({ audio_b64, spoken_text }) {
+  const mode = $("voiceMode").value;
+  if (mode === "off" || !spoken_text) return;
+  setTalking(true);
+  try {
+    if (mode === "radio" && audio_b64) await playRadio(audio_b64, { staticLevel: staticLevel() });
+    else await speakBrowser(spoken_text, { rate: rate(), staticLevel: staticLevel() });
+  } catch (e) { console.warn("audio failed", e); }
+  finally { setTalking(false); }
+}
+
+function setTalking(on) {
+  talking = on;
+  $("rxLight").classList.toggle("on", on);
+  $("send").disabled = on || busy;
+  $("send").textContent = on ? "FREQUENCY BUSY" : "Transmit";
+}
 
 async function api(path, opts = {}) {
   const res = await fetch(path, opts);
@@ -198,11 +300,17 @@ function facilityName(f) {
   return { [freqs.atis]: "ATIS", [freqs.ground]: "Bad Brad Ground", [freqs.tower]: "Bad Brad Tower" }[n] || "—";
 }
 
-function addMsg(kind, meta, text, extra = "") {
+function addMsg(kind, meta, text, extra = "", replay = null) {
   const div = document.createElement("div");
   div.className = "msg " + kind;
   div.innerHTML = (meta ? `<div class="meta">${meta}</div>` : "") + `<div></div>` + extra;
   div.children[meta ? 1 : 0].textContent = text;
+  if (replay) {
+    const b = document.createElement("button");
+    b.className = "replay"; b.title = "Play again"; b.textContent = "🔁";
+    b.onclick = () => { if (!talking) speak(replay); };
+    div.querySelector(".meta").appendChild(b);
+  }
   $("log").appendChild(div);
   $("log").scrollTop = $("log").scrollHeight;
 }
@@ -221,6 +329,7 @@ function render() {
   $("chips").classList.toggle("hidden", state.mode === "checkride");
   $("complete").style.display = state.complete ? "block" : "none";
   $("atisText").textContent = state.atis.display;
+  if (diagramData) map.update(state, diagramData);
 }
 
 function showInstructor(ins) {
@@ -259,21 +368,44 @@ document.querySelectorAll("#chips button").forEach((b) => b.onclick = () => {
   syncRadio();
 });
 
-$("listen").onclick = () => {
+let atisPlaying = false;
+$("listen").onclick = async () => {
   if (!state) return;
+  unlockAudio();
+  if (atisPlaying) { stopAudio(); return; }
   if (facilityName(state.radio.active_freq) !== "ATIS") {
     $("atisText").classList.remove("hidden");
     $("atisText").textContent = "Static... (your ACTIVE frequency isn't the ATIS. Set 127.65 and flip it to ACTIVE.)";
     return;
   }
   $("atisText").textContent = state.atis.display;
-  $("atisText").classList.toggle("hidden");
+  $("atisText").classList.toggle("hidden", !$("showAtis").checked);
+  const mode = $("voiceMode").value;
+  if (mode === "off") return;
+  atisPlaying = true; $("listen").textContent = "■ Stop ATIS"; $("rxLight").classList.add("on");
+  try {
+    let wav = null;
+    if (mode === "radio") {
+      const res = await fetch(`/api/atis_audio?session_id=${state.session_id}&speech_rate=${rate()}`);
+      if (res.ok) wav = await res.arrayBuffer();
+    }
+    if (wav) await playRadio(wav, { staticLevel: staticLevel() * 0.6 });
+    else await speakBrowser(state.atis.spoken, { rate: rate(), staticLevel: staticLevel() });
+  } finally {
+    atisPlaying = false; $("listen").textContent = "▶ Listen to ATIS"; $("rxLight").classList.remove("on");
+  }
+};
+$("showAtis").onchange = () => {
+  if (state && facilityName(state.radio.active_freq) === "ATIS")
+    $("atisText").classList.toggle("hidden", !$("showAtis").checked);
 };
 
 async function transmit() {
   const text = $("say").value.trim();
-  if (!state || busy || !text) return;
+  if (!state || busy || talking || !text) return;
+  unlockAudio();
   busy = true; $("send").disabled = true; $("send").textContent = "…";
+  micClick(); $("txLight").classList.add("on"); setTimeout(() => $("txLight").classList.remove("on"), 400);
   addMsg("pilot", `${state.callsign_display} → ${state.radio.active_freq}`, text);
   $("say").value = "";
   try {
@@ -281,27 +413,33 @@ async function transmit() {
     form.append("session_id", state.session_id);
     form.append("active_freq", state.radio.active_freq);
     form.append("text", text);
+    form.append("speech_rate", rate());
+    form.append("want_audio", $("voiceMode").value === "radio");
     const r = await api("/api/transmit", { method: "POST", body: form });
     state = r.state;
+    showInstructor(r.instructor);
+    const { audio_b64, ...rest } = r;
+    $("raw").textContent = JSON.stringify(rest, null, 2);
+    render();
+    busy = false;
     if (r.respond) {
       addMsg("ctl", `${r.facility.toUpperCase()} · ${r.latency_ms.total} ms`, r.display_text,
-             `<div class="spoken">🔊 ${esc(r.spoken_text)}</div>`);
+             `<div class="spoken">🔊 ${esc(r.spoken_text)}</div>`, { audio_b64, spoken_text: r.spoken_text });
+      await speak({ audio_b64, spoken_text: r.spoken_text });
     } else {
       addMsg("silent", "", "(no reply)");
     }
-    showInstructor(r.instructor);
-    $("raw").textContent = JSON.stringify(r, null, 2);
-    render();
   } catch (e) {
     addMsg("sys", "", "Error: " + e.message);
   } finally {
-    busy = false; $("send").disabled = false; $("send").textContent = "Transmit"; $("say").focus();
+    busy = false; setTalking(false); $("say").focus();
   }
 }
 $("send").onclick = transmit;
 $("say").addEventListener("keydown", (e) => { if (e.key === "Enter") transmit(); });
 
 $("next").onclick = async () => {
+  unlockAudio();
   const r = await api("/api/next", {
     method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ session_id: state.session_id }),
@@ -319,7 +457,8 @@ $("start").onclick = async () => {
       body: JSON.stringify({ level_id: $("level").value, aircraft_type: $("actype").value,
                              tail_number: $("tail").value, mode: $("mode").value }),
     });
-    state = r.state; freqs = r.frequencies;
+    unlockAudio();
+    state = r.state; freqs = r.frequencies; diagramData = r.diagram;
     $("log").innerHTML = ""; $("nextMsg").textContent = "";
     $("instr").textContent = "Your instructor's notes show up here after each call.";
     $("goals").innerHTML = r.level.goals.map((g) => `<li>${esc(g)}</li>`).join("");

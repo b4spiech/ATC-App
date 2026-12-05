@@ -142,7 +142,7 @@ Correct readback that needs no reply. Otherwise respond = true.
 
 def airport_block(level: Level) -> str:
     a = level.airport
-    data = a.model_dump(mode="json")
+    data = a.model_dump(mode="json", exclude={"diagram"})  # drawing coords are not airport facts
     return (
         f"# AIRPORT DATA (the only facts you may use)\n```json\n{json.dumps(data, indent=1)}\n```\n"
         f"Facility names: ground = \"{a.ground_name}\", tower = \"{a.tower_name}\".\n"

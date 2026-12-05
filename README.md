@@ -34,12 +34,13 @@ well, what to fix, and what a good pilot would have said.
 | Phase | What | Status |
 |---|---|---|
 | 1 | Text-only controller "brain", Level 1, `/dev` text trainer, tests | ✅ Done |
-| 2 | Voice: push-to-talk, speech-to-text, Piper voices, radio sound effects | Next |
+| 2a | Airport map + controller speaks (Piper voices, radio sound effects) | ✅ Done |
+| 2b | Push-to-talk + speech-to-text (you talk instead of type) | Next |
 | 3 | Airport diagram, ATIS audio, more levels, student vs. checkride modes | Planned |
 | 4 | Simulated traffic, scoring debrief, Postgres, progress page | Planned |
 | 5 | Docker + Railway deploy, passcode gate, polish | Planned |
 
-Right now you **type** your radio calls. Voice comes in Phase 2.
+Right now you **type** your radio calls and the controller **talks back** over a simulated radio. Talking into a microphone comes next.
 
 ---
 
@@ -121,6 +122,33 @@ checks it against a table of allowed moves in [`app/state.py`](app/state.py). Fo
 `PARKED → CLEARED_TO_LAND` is impossible, so it's rejected. Only Tower can clear for takeoff,
 and only when the plane is holding short or lined up. That keeps the simulation honest even
 if the AI makes a mistake.
+
+### The airport map
+
+The map on the right ([`static/diagram.js`](static/diagram.js)) is drawn from coordinates
+in [`app/airport.py`](app/airport.py). It shows the runway (the active runway number is
+green), Taxiway Alpha with hold-short markings, the run-up areas, the FBO and a wind arrow
+from the ATIS. Your airplane moves as the flight goes on: parked → taxiing along Alpha (the
+cleared route is a dashed green line) → run-up → holding short → lined up → takeoff roll →
+airborne. A label under the map says what you're doing. When Runway 9 is in use, everything
+happens at the west end instead.
+
+### The controller's voice
+
+- The server turns the controller's `spoken_text` into speech with **Piper** (free, runs on
+  the server's CPU, about 0.5 s per call). Ground, Tower and the ATIS each have their own
+  voice: `en_US-lessac-medium`, `en_US-ryan-medium` and `en_US-amy-medium`.
+- The browser plays it through a **radio filter** ([`static/radio-fx.js`](static/radio-fx.js)):
+  cut the lows and highs like a VHF radio, add a little distortion, static, and a squelch
+  click at the end. The **Static** slider at 0 gives clean audio for beginners.
+- **Speed** (0.9×–1.3×): real controllers talk fast. **Voice**: radio voice, browser voice
+  (the browser's built-in speech), or off.
+- While the controller is talking the frequency is **busy**: you can't transmit, just
+  like a real radio. Every controller line has a 🔁 button to hear it again.
+- **Listen to ATIS** plays the broadcast when 127.65 is your active frequency.
+- The voice files (~190 MB) aren't in git. The server downloads them into `voices/` the
+  first time it starts and loads them in the background. Until they're ready the browser
+  voice is used.
 
 ### The NEXT button
 
@@ -273,7 +301,9 @@ Copy [`.env.example`](.env.example) to `.env`.
 | `DEBUG` | `true` | Shows the `/dev` page |
 | `APP_PASSCODE` | empty | Password visitors must enter (shows a login page). **Required on Railway**: without it the deployed app refuses all requests, so strangers can't spend your API credits |
 | `SESSION_SECRET` | derived | Optional: signs the 30-day login cookie |
-| `OPENAI_API_KEY`, `STT_MODEL`, `TTS_*` | | (Phase 2) speech-to-text and voices |
+| `TTS_PROVIDER` | `piper` | `piper` = server voices with radio effects; anything else = browser voice only |
+| `TTS_VOICE_GROUND` / `_TOWER` / `_ATIS` | lessac / ryan / amy (medium) | Which Piper voice each one uses |
+| `OPENAI_API_KEY`, `STT_MODEL` | | (next) speech-to-text |
 
 ---
 
@@ -286,6 +316,7 @@ app/
   airport.py            Airport facts — the only facts the controller may use
   atis.py               Weather generator + ATIS broadcast text
   phraseology.py        How numbers, call signs and weather are spoken
+  tts/piper_tts.py      Controller voices (Piper text-to-speech)
   state.py              Session state + phase machine (what moves are legal)
   levels.py             Levels: start position, goals, what NEXT does
   controller/
@@ -293,7 +324,9 @@ app/
     schema.py           The exact JSON shape the AI must answer with
     engine.py           Calls the AI, validates, retries, applies changes
 static/
-  dev.html              Text trainer page (radio, transcript, instructor, NEXT)
+  dev.html              Trainer page (radio, transcript, instructor, NEXT, map)
+  diagram.js            Airport map + moving airplane
+  radio-fx.js           Radio sound effects and audio playback
 tests/
   test_phraseology.py   Numbers and call signs
   test_atis.py          ATIS text and runway choice
@@ -314,6 +347,8 @@ tests/
 | `POST /api/transmit` | Send a radio call (`session_id`, `active_freq`, `text`) |
 | `POST /api/radio` | Change active/standby frequencies |
 | `POST /api/next` | The NEXT button |
+| `GET /api/tts_status` | Are the server voices loaded? |
+| `GET /api/atis_audio` | The ATIS broadcast as audio |
 
 ## Deploying to Railway
 

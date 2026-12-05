@@ -1,12 +1,14 @@
 """FastAPI app: routes and static files."""
+import base64
 import logging
 import threading
 import time
 from collections import deque
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, Form, HTTPException, Request
-from fastapi.responses import FileResponse, RedirectResponse
+from fastapi.responses import FileResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -17,11 +19,18 @@ from app.config import get_settings
 from app.controller.engine import handle_transmission
 from app.levels import LEVELS
 from app.state import Radio, SessionState
+from app.tts.piper_tts import get_tts, start_tts
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
 STATIC = Path(__file__).resolve().parent.parent / "static"
 
-app = FastAPI(title="Bad Brad Tower")
+@asynccontextmanager
+async def lifespan(_app):
+    start_tts()   # loads (and if needed downloads) the Piper voices in the background
+    yield
+
+
+app = FastAPI(title="Bad Brad Tower", lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
 app.middleware("http")(auth.gate)
 
@@ -114,8 +123,11 @@ def new_session(body: NewSession):
     )
     SESSIONS[state.session_id] = state
     LOCKS[state.session_id] = threading.Lock()
+    # Make the ATIS audio now, so "Listen" plays right away.
+    threading.Thread(target=_prepare_atis_audio, args=(state.session_id, 1.1), daemon=True).start()
     return {"state": state.public(), "level": list_levels_by_id(level.id),
-            "frequencies": level.airport.frequencies.model_dump()}
+            "frequencies": level.airport.frequencies.model_dump(),
+            "diagram": level.airport.diagram}
 
 
 def list_levels_by_id(level_id: str) -> dict:
@@ -128,7 +140,8 @@ def read_session(session_id: str):
 
 
 @app.post("/api/transmit")
-def transmit(session_id: str = Form(...), active_freq: str = Form(...), text: str = Form("")):
+def transmit(session_id: str = Form(...), active_freq: str = Form(...), text: str = Form(""),
+             speech_rate: float = Form(1.1), want_audio: bool = Form(True)):
     # Phase 2 adds an `audio` upload here; Phase 1 is text only.
     state = get_session(session_id)
     rate_limit(session_id)
@@ -138,7 +151,46 @@ def transmit(session_id: str = Form(...), active_freq: str = Form(...), text: st
     level = LEVELS[state.level_id]
     with LOCKS[session_id]:
         state.radio.active_freq = active_freq
-        return handle_transmission(state, level, active_freq, text)
+        result = handle_transmission(state, level, active_freq, text)
+    result["audio_b64"] = None
+    tts = get_tts()
+    if want_audio and tts and result.get("respond") and result.get("spoken_text"):
+        t0 = time.perf_counter()
+        wav = tts.synthesize(result["spoken_text"], result["facility"], speech_rate)
+        if wav:
+            result["audio_b64"] = base64.b64encode(wav).decode()
+            result["latency_ms"]["tts"] = round((time.perf_counter() - t0) * 1000)
+    return result
+
+
+@app.get("/api/tts_status")
+def tts_status():
+    tts = get_tts()
+    return {"provider": tts.name if tts else "browser", "ready": bool(tts and tts.ready()),
+            "error": tts.error if tts else None}
+
+
+ATIS_AUDIO: dict[str, bytes] = {}
+
+
+def _prepare_atis_audio(session_id: str, speech_rate: float) -> bytes | None:
+    state, tts = SESSIONS.get(session_id), get_tts()
+    if not state or not tts or not tts.ready():
+        return None
+    key = f"{session_id}:{state.atis.letter}:{speech_rate:.2f}"
+    if key not in ATIS_AUDIO:
+        ATIS_AUDIO[key] = tts.synthesize(state.atis.spoken, "atis", speech_rate)
+    return ATIS_AUDIO[key]
+
+
+@app.get("/api/atis_audio")
+def atis_audio(session_id: str, speech_rate: float = 1.0):
+    """The ATIS broadcast as WAV (404 if server voices aren't ready — the browser speaks it)."""
+    get_session(session_id)
+    tts = get_tts()
+    if not tts or not tts.ready():
+        raise HTTPException(404, "Server voice not ready.")
+    return Response(_prepare_atis_audio(session_id, speech_rate), media_type="audio/wav")
 
 
 class RadioUpdate(BaseModel):

@@ -23,6 +23,13 @@ class Settings(BaseSettings):
 
     max_text_chars: int = 500
 
+    # Text-to-speech: "piper" (server voices + radio effects) or "browser" (built-in voice)
+    tts_provider: str = "piper"
+    tts_voice_ground: str = "en_US-lessac-medium"
+    tts_voice_tower: str = "en_US-ryan-medium"
+    tts_voice_atis: str = "en_US-amy-medium"
+    voices_dir: str = "voices"
+
 
 @lru_cache
 def get_settings() -> Settings:

@@ -63,6 +63,8 @@ class Airport(BaseModel):
     locations: dict[str, str]      # place name -> how it connects to taxiways
     reporting_points: list[ReportingPoint]
     notes: list[str]
+    # Drawing coordinates for the airport map (SVG units, north is up, x grows east).
+    diagram: dict = {}
 
     def facility_for(self, freq: str) -> str | None:
         """Which facility listens on this frequency: 'ground', 'tower', 'atis' or None."""
@@ -131,4 +133,16 @@ LEVEL_1_AIRPORT = Airport(
         "there are no runway crossings on this airport.",
         "Tower is always open in the simulator.",
     ],
+    diagram={
+        "viewBox": [0, 0, 600, 360],
+        "runway": {"x1": 60, "x2": 540, "y": 270, "width": 22,
+                   "ends": {"9": "west", "27": "east"}},
+        "taxiway": {"name": "A", "y": 200, "x1": 80, "x2": 520,
+                    "connectors": {"west": 80, "east": 520}},
+        "hold_short_y": 240,
+        "runup": {"west": [100, 178], "east": [500, 178]},
+        "ramp": {"x": 235, "y": 95, "w": 130, "h": 60, "connector_x": 300,
+                 "label": "Bad Brad Aviation"},
+        "fbo_building": {"x": 255, "y": 62, "w": 90, "h": 30},
+    },
 )
