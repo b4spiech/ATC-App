@@ -2,6 +2,7 @@
 
 Format follows FAA JO 7110.65 2-9-3.
 """
+import math
 import random
 from datetime import datetime, timezone
 
@@ -54,21 +55,28 @@ class Atis(BaseModel):
     display: str = ""
 
 
+MAX_CROSSWIND_KT = 12   # above this on the main runway, use the crosswind runway
+
+
+def _angle(wind_dir: int, end: str) -> int:
+    return abs((wind_dir - int(end) * 10 + 180) % 360 - 180)
+
+
 def choose_runway(airport: Airport, wind_dir: int, wind_kt: int) -> str:
-    """Runway most aligned with the wind. Calm wind -> 27 (the calm-wind runway)."""
+    """The end of the MAIN runway (the first one listed) most into the wind. If its crosswind
+    is over 12 knots and another runway is better aligned, use that one. Calm wind -> 27."""
     if wind_kt < 3:
         return "27"
-    best, best_diff = "27", 999
-    for end in airport.runway_ends():
-        rwy_heading = int(end) * 10
-        diff = abs((wind_dir - rwy_heading + 180) % 360 - 180)
-        if diff < best_diff:
-            best, best_diff = end, diff
-    return best
+    best_end = lambda ends: min(ends, key=lambda e: _angle(wind_dir, e))  # noqa: E731
+    xwind = lambda e: wind_kt * abs(math.sin(math.radians(_angle(wind_dir, e))))  # noqa: E731
+    main = best_end(airport.runways[0].ends)
+    if xwind(main) <= MAX_CROSSWIND_KT:
+        return main
+    return min((best_end(r.ends) for r in airport.runways), key=xwind)
 
 
 def generate_atis(airport: Airport, letter_index: int | None = None, seed: int | None = None,
-                  now: datetime | None = None) -> Atis:
+                  now: datetime | None = None, wind_dirs: list[int] | None = None) -> Atis:
     """New ATIS. letter_index=None picks a random letter (real ATIS can be on any letter)."""
     rng = random.Random(seed)
     if letter_index is None:
@@ -77,7 +85,7 @@ def generate_atis(airport: Airport, letter_index: int | None = None, seed: int |
     low, high = MONTH_TEMPS[now.month]
 
     # Prevailing westerlies: most of the time the wind favors runway 27.
-    wind_dir = rng.choice([220, 230, 240, 250, 260, 270, 280, 290, 300, 310, 60, 90, 110])
+    wind_dir = rng.choice(wind_dirs or [220, 230, 240, 250, 260, 270, 280, 290, 300, 310, 60, 90, 110])
     wind_kt = rng.choice([0, 4, 5, 6, 7, 8, 9, 10, 11, 12])
     gust = wind_kt + rng.choice([6, 8, 10]) if wind_kt >= 10 and rng.random() < 0.3 else None
     temp = rng.randint(low, high)
@@ -108,6 +116,29 @@ def generate_atis(airport: Airport, letter_index: int | None = None, seed: int |
     atis.spoken = build_spoken(airport, atis)
     atis.display = build_display(airport, atis)
     return atis
+
+
+def updated_atis(airport: Airport, old: Atis, seed: int | None = None,
+                 now: datetime | None = None) -> Atis:
+    """The next ATIS (letter + 1): the pressure has moved 0.03-0.08 inches, the wind has
+    shifted a little, and the active runway stays the same."""
+    rng = random.Random(seed)
+    now = now or datetime.now(timezone.utc)
+    new = old.model_copy(deep=True)
+    new.letter = LETTERS[(LETTERS.index(old.letter) + 1) % 26]
+    new.time_z = f"{now.hour:02d}{now.minute:02d}"
+    change = rng.choice([-1, 1]) * rng.randint(3, 8) / 100
+    if not 29.70 <= old.altimeter + change <= 30.40:
+        change = -change
+    new.altimeter = round(old.altimeter + change, 2)
+    shifted = old.wind_dir + rng.choice([-10, 0, 10])
+    if old.wind_kt >= 3 and choose_runway(airport, shifted, old.wind_kt) == old.active_runway:
+        new.wind_dir = shifted % 360 or 360
+    new.temp_c = old.temp_c + rng.choice([-1, 0, 1])
+    new.dewpoint_c = min(new.dewpoint_c, new.temp_c)
+    new.spoken = build_spoken(airport, new)
+    new.display = build_display(airport, new)
+    return new
 
 
 def _sky_spoken(atis: Atis) -> str:

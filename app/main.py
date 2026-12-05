@@ -15,12 +15,12 @@ from pydantic import BaseModel
 
 from app import auth
 from app import phraseology as say
-from app.atis import generate_atis
+from app.atis import generate_atis, updated_atis
 from app.config import get_settings
 from app.controller.engine import handle_transmission
 from app.grading import compute_grade, write_debrief
 from app.levels import CHECKLIST_LABELS, LEVELS
-from app.state import Instruments, Radio, SessionState
+from app.state import Instruments, Phase, Radio, SessionState
 from app.stt.openai_stt import get_stt
 from app.stt.vocab import stt_prompt
 from app.tts.piper_tts import get_tts, start_tts
@@ -116,7 +116,7 @@ def new_session(body: NewSession):
     if not say.valid_n_number(tail):
         raise HTTPException(400, "Tail number must look like N12345 (N + up to 5 characters, "
                                  "no letters I or O, at most 2 letters at the end).")
-    atis = generate_atis(level.airport, seed=body.seed)
+    atis = generate_atis(level.airport, seed=body.seed, wind_dirs=level.atis_wind_dirs)
     # The airplane's instruments are wherever the last pilot left them, so the student has
     # to set them: altimeter a bit off from the ATIS, transponder on some old code, STANDBY.
     rng = random.Random(body.seed)
@@ -299,6 +299,8 @@ def set_radio(body: RadioUpdate):
 
 class NextBody(BaseModel):
     session_id: str
+    speech_rate: float = 1.1
+    want_audio: bool = True
 
 
 @app.post("/api/next")
@@ -308,6 +310,21 @@ def next_step(body: NextBody):
     level = LEVELS[state.level_id]
     rwy = state.atis.active_runway
     with LOCKS[body.session_id]:
+        crossing = next((r for r in level.route_crossings.get(rwy, [])
+                         if r not in state.crossings_done), None)
+        if state.phase == Phase.TAXIING and crossing:
+            # The route crosses another runway: stop at its hold-short line first.
+            name = crossing.split("/")[0]
+            state.phase = Phase.HOLDING_SHORT_CROSSING
+            state.crossing_runway = crossing
+            state.position_text = f"Holding short Runway {name} on Alpha"
+            message = (f"You taxi along Alpha and stop at the hold-short line for Runway {name}. "
+                       "Two solid yellow lines on your side: you may NOT cross without a "
+                       "clearance.")
+            if state.mode == "student":
+                message += " Tell Ground where you are and that you'd like to cross."
+            state.log("system", message)
+            return {"moved": True, "message": message, "state": state.public()}
         step = level.next_steps.get(state.phase)
         if step is None:
             msg = level.blocked_next.get(state.phase, "Nothing happens yet — use the radio.")
@@ -332,7 +349,42 @@ def next_step(body: NextBody):
             state.grade = compute_grade(state, level)
         message = step.message.format(rwy=rwy)
         state.log("system", message)
-        return {"moved": True, "message": message, "state": state.public()}
+        broadcast = None
+        if level.atis_update_on == step.to and not state.atis_updated:
+            broadcast = _new_atis(state, level, body.speech_rate, body.want_audio)
+            if state.mode == "student":
+                message += (" Heads up: a new ATIS just came out. Check the letter and "
+                            "the altimeter.")
+        return {"moved": True, "message": message, "state": state.public(),
+                "broadcast": broadcast}
+
+
+def _new_atis(state: SessionState, level, speech_rate: float, want_audio: bool) -> dict | None:
+    """Publish the next ATIS. The controller on the pilot's frequency announces it (JO 7110.65
+    2-9-2); a pilot tuned somewhere else misses the announcement, as in real life."""
+    state.old_atis_letters.append(state.atis.letter)
+    state.atis = updated_atis(level.airport, state.atis)
+    state.atis_updated = True
+    threading.Thread(target=_prepare_atis_audio, args=(state.session_id, speech_rate),
+                     daemon=True).start()
+    facility = level.airport.facility_for(state.radio.active_freq)
+    if facility not in ("ground", "tower"):
+        state.log("system", f"(ATIS information {state.atis.letter} is now current. You were "
+                            "not on a controller frequency, so you didn't hear the announcement.)")
+        return None
+    a = state.atis
+    spoken = (f"Attention all aircraft, information {a.letter} now current. "
+              f"Altimeter {say.altimeter(a.altimeter)}.")
+    display = f"Attention all aircraft, information {a.letter} now current. Altimeter {a.altimeter:.2f}."
+    state.log("controller", display, facility=facility, freq=state.radio.active_freq)
+    audio_b64 = None
+    tts = get_tts()
+    if want_audio and tts and tts.ready():
+        wav = tts.synthesize(spoken, facility, speech_rate)
+        if wav:
+            audio_b64 = base64.b64encode(wav).decode()
+    return {"facility": facility, "spoken_text": spoken, "display_text": display,
+            "audio_b64": audio_b64}
 
 
 def checklist_ok(state: SessionState, item: str) -> bool:

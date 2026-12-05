@@ -17,15 +17,16 @@ well, what to fix, and what a good pilot would have said.
 1. [Project status](#project-status)
 2. [Quick start](#quick-start-github-codespaces)
 3. [Flying Level 1](#flying-level-1-first-taxi-and-takeoff)
-4. [How it works](#how-it-works)
-5. [The airport](#the-airport-level-1)
-6. [Radio rules the controller follows](#radio-rules-the-controller-follows)
-7. [Design decisions (and why)](#design-decisions-and-why)
-8. [Testing](#testing)
-9. [What we measured](#what-we-measured)
-10. [Settings](#settings-env)
-11. [Project layout](#project-layout)
-12. [Roadmap](#roadmap)
+4. [Flying Level 2](#flying-level-2-crossing-a-runway-and-a-new-atis)
+5. [How it works](#how-it-works)
+6. [The airport](#the-airport-level-1)
+7. [Radio rules the controller follows](#radio-rules-the-controller-follows)
+8. [Design decisions (and why)](#design-decisions-and-why)
+9. [Testing](#testing)
+10. [What we measured](#what-we-measured)
+11. [Settings](#settings-env)
+12. [Project layout](#project-layout)
+13. [Roadmap](#roadmap)
 
 ---
 
@@ -36,7 +37,7 @@ well, what to fix, and what a good pilot would have said.
 | 1 | Text-only controller "brain", Level 1, `/dev` text trainer, tests | ✅ Done |
 | 2a | Airport map + controller speaks (Piper voices, radio sound effects) | ✅ Done |
 | 2b | Push-to-talk + speech-to-text, instruments, grading + debrief | ✅ Done |
-| L2 | Level 2: second runway, runway crossing, ATIS change | In progress |
+| L2 | Level 2: second runway, runway crossing, ATIS change | ✅ Done |
 | 3 | Airport diagram, ATIS audio, more levels, student vs. checkride modes | Planned |
 | 4 | Simulated traffic, scoring debrief, Postgres, progress page | Planned |
 | 5 | Docker + Railway deploy, passcode gate, polish | Planned |
@@ -98,6 +99,42 @@ Things to try on purpose, to see how a real controller reacts:
 
 ---
 
+## Flying Level 2: Crossing a Runway and a New ATIS
+
+Unlocks when you score 95% or better on Level 1. Same trip, but now a second runway,
+**18/36**, crosses Taxiway Alpha between the ramp and Runway 27, and the ATIS changes while
+you're doing your run-up.
+
+| Step | What to do | What you should hear |
+|---|---|---|
+| 1 | Listen to the ATIS. Note the letter **and the altimeter**. Set the altimeter and transponder. | |
+| 2 | Call Ground for taxi (as in Level 1). | *"…, runway two seven, taxi via Alpha, **hold short of runway one eight**."* |
+| 3 | Read back **everything, including the hold short**: *"Runway two seven, taxi via Alpha, hold short of runway one eight, Cessna One Two Three Four Five."* | Nothing (correct). Leave out the hold short and you get *"read back hold short instructions."* |
+| 4 | **NEXT**: you taxi to Runway 18 and stop at its hold-short line. NEXT won't go further. | |
+| 5 | *"Bad Brad Ground, Cessna Three Four Five, holding short runway one eight at Alpha, request to cross."* | *"Cessna Three Four Five, cross runway one eight, continue taxi via Alpha."* |
+| 6 | Read back: *"Cross runway one eight, continue via Alpha, Cessna Three Four Five."* | Nothing. You're cleared across. |
+| 7 | **NEXT**: across Runway 18 to the run-up area. A new ATIS comes out. | *"Attention all aircraft, information Bravo now current. Altimeter three zero zero niner."* |
+| 8 | Set the **new** altimeter (NEXT is blocked until you do). Then **NEXT** to the hold-short line. | |
+| 9 | Switch to Tower. Call ready for departure **with the new letter**: *"…, ready for departure, departing to the west, with information Bravo."* | Takeoff clearance. Say the old letter and Tower says *"Information Bravo now current, altimeter …"* first. |
+| 10 | Read back the takeoff clearance, **NEXT**. | Airborne. Level 2 complete! |
+
+How the crossing works under the hood:
+
+- The airplane only crosses Runway 18 after you **correctly read back** a crossing clearance.
+  The server checks that; the AI can't move you across on its own.
+- Ground's taxi clearance always includes the hold short (the level adds these rules to the
+  controller's instructions: `controller_notes` in [`app/levels.py`](app/levels.py)).
+- The grade checks *hold short of runway 18* and *cross runway 18* exactly, from your words.
+- The ATIS update happens once, when NEXT puts you in the run-up area. You only hear the
+  announcement if your radio is on Ground or Tower. If it isn't, you miss it, like in real
+  life, and find out from the ATIS or from Tower.
+
+Level 2 grade (100 points): ATIS 5, call to Ground 15, taxi readback with hold short 15,
+holding-short call 10, crossing readback 10, **new** altimeter 10, transponder 10,
+ready-for-departure call 15, takeoff readback 10.
+
+---
+
 ## How it works
 
 ```
@@ -133,6 +170,11 @@ from the ATIS. Your airplane moves as the flight goes on: parked → taxiing alo
 cleared route is a dashed green line) → run-up → holding short → lined up → takeoff roll →
 airborne. A label under the map says what you're doing. When Runway 9 is in use, everything
 happens at the west end instead.
+
+The map code is general: each airport in `app/airport.py` has a `diagram` with its runways,
+taxiway lines, hold-short markings (`toward` says which side the runway is on), airplane
+positions for each phase, and the cleared route. Level 2's map adds Runway 18/36 crossing
+Alpha, with hold-short lines on both sides.
 
 ### The controller's voice
 
@@ -200,7 +242,8 @@ actually listen for it.
 ### The NEXT button
 
 There's no flight simulator, so the **NEXT** button moves the airplane through the world
-(taxi → run-up → hold-short line → airborne). It **never talks for you**. If you haven't got
+(taxi → run-up → hold-short line → airborne). In Level 2 it also stops you at the Runway 18
+hold-short line. It **never talks for you**. If you haven't got
 the clearance you need, NEXT does nothing and tells you why.
 
 ### Two voices that never mix
@@ -240,14 +283,21 @@ may only use what's there, so it can't invent taxiways or frequencies.
 | ATIS / Ground / Tower | 127.65 / 121.9 / 118.7 |
 | Reporting points | the water tower (6 NM NE), the quarry (5 NM SW), the Meijer (4 NM N), the highway interchange (7 NM W), the stadium (6 NM SE) |
 
-Later levels will use a bigger version of the airport (crosswind runway 18/36, taxiways
-Bravo and Charlie, runway crossings).
+**Level 2** adds **Runway 18/36** (3,200 × 75 ft, right traffic on 18, left on 36). It is the
+crosswind runway: it crosses Runway 9/27 east of midfield and crosses Alpha east of the ramp,
+so taxiing to Runway 27 means crossing it. Later levels will add taxiways Bravo and Charlie.
 
 ### ATIS
 
 [`app/atis.py`](app/atis.py) makes up believable Michigan weather for the current month:
 wind, visibility, clouds, temperature, altimeter and a NOTAM. It picks the runway most lined
-up with the wind (calm wind → Runway 27). The broadcast follows the FAA format, ending with
+up with the wind on the main runway (calm wind → Runway 27). Only if the crosswind on 9/27
+is over 12 knots does it switch to 18/36. Level 2 keeps the wind westerly so Runway 27 is
+always in use (and you always have to cross 18).
+
+During Level 2 a new ATIS comes out (next letter, altimeter changed by 0.03–0.08, same
+runway). The controller on your frequency announces it: *"Attention all aircraft, information
+Bravo now current, altimeter …"* (FAA JO 7110.65, 2-9-2). The broadcast follows the FAA format, ending with
 *"Advise on initial contact you have information Alpha."*
 
 ---
@@ -304,7 +354,7 @@ docs. A few things in the original plan wouldn't have worked, so we changed them
 ## Testing
 
 ```bash
-.venv/bin/python -m pytest -q                # all 22 tests
+.venv/bin/python -m pytest -q                # all 50 tests (39 without the AI)
 .venv/bin/python -m pytest -q -m golden -s   # only the real-AI tests, printing each exchange
 ```
 
@@ -312,10 +362,17 @@ docs. A few things in the original plan wouldn't have worked, so we changed them
   `121.9 → "one two one point niner"`), call signs (`N734BK → "Piper Seven Three Four Bravo
   Kilo"`), N-number validation (no I or O, max 5 characters), ATIS text, runway selection,
   the phase machine, the NEXT button, and the ATIS/unused frequency silence.
-- **Golden tests** ([`tests/test_golden_level1.py`](tests/test_golden_level1.py)) call the real
+- **Level 2 tests** ([`tests/test_level2.py`](tests/test_level2.py)): NEXT stops at Runway 18,
+  the AI can't move the airplane across, a correct crossing readback does, the ATIS changes
+  once at the run-up, the old altimeter blocks NEXT, crosswind runway choice, exact
+  hold-short/crossing checks.
+- **Golden tests** ([`tests/test_golden_level1.py`](tests/test_golden_level1.py),
+  [`tests/test_golden_level2.py`](tests/test_golden_level2.py)) call the real
   AI and check the rules above: runway before "cleared for takeoff", silence on a correct
   readback, "Negative" on a wrong one, wind and altimeter when the ATIS letter is missing,
-  handoffs between Ground and Tower, and no takeoff clearance while still taxiing. They're
+  handoffs between Ground and Tower, and no takeoff clearance while still taxiing. Level 2:
+the hold short is in the taxi clearance, a readback without it gets "read back hold short
+instructions", the crossing clearance and readback, and Tower correcting an old ATIS letter. They're
   skipped automatically if `ANTHROPIC_API_KEY` isn't set. With Haiku a full run costs a
   fraction of a cent.
 
@@ -383,7 +440,10 @@ tests/
   test_phraseology.py   Numbers and call signs
   test_atis.py          ATIS text and runway choice
   test_state.py         Phase machine, sessions, NEXT, silent frequencies
+  test_grading.py       Grade, instruments, ATIS letters, speech upload
+  test_level2.py        Runway crossing and ATIS update
   test_golden_level1.py Real-AI rule checks for Level 1
+  test_golden_level2.py Real-AI rule checks for Level 2
 ```
 
 ### API routes
@@ -435,5 +495,9 @@ transmissions per minute per session and 500 characters per call.
 ### Adding a level
 
 Add a `Level(...)` to [`app/levels.py`](app/levels.py) with its airport, start phase and
-position, starting frequencies, goals, and `next_steps` (what NEXT does in each phase).
+position, starting frequencies, goals, `next_steps` (what NEXT does in each phase),
+`checklists`, and a `rubric` worth 100 points. Optional: `route_crossings` (runways the taxi
+route crosses), `atis_update_on` (phase when a new ATIS comes out), `atis_wind_dirs` (to force
+the active runway), and `controller_notes` (extra rules for the controller). Set `requires`
+to the level that must be passed first, and give its airport a `diagram` for the map.
 Register it in `LEVELS`. Then add golden tests for the behavior that level teaches.

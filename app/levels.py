@@ -7,7 +7,7 @@ from typing import Literal
 
 from pydantic import BaseModel
 
-from app.airport import LEVEL_1_AIRPORT, Airport
+from app.airport import LEVEL_1_AIRPORT, LEVEL_2_AIRPORT, Airport
 from app.state import Phase
 
 
@@ -50,6 +50,14 @@ class Level(BaseModel):
     rubric: list[RubricItem]
     pass_percent: int = 95
     requires: str | None = None      # level that must be passed first
+    # Runways the taxi route crosses, by departure runway: {"27": ["18/36"]}.
+    route_crossings: dict[str, list[str]] = {}
+    # A new ATIS comes out when NEXT moves the airplane into this phase.
+    atis_update_on: Phase | None = None
+    # Wind directions the ATIS may pick (None = any). Lets a level force the active runway.
+    atis_wind_dirs: list[int] | None = None
+    # Extra instructions for the controller at this level (added to the system prompt).
+    controller_notes: str = ""
 
 
 LEVEL_1 = Level(
@@ -119,4 +127,98 @@ LEVEL_1 = Level(
     },
 )
 
-LEVELS: dict[str, Level] = {LEVEL_1.id: LEVEL_1}
+LEVEL_2 = Level(
+    id="level-2",
+    number=2,
+    title="Crossing a Runway and a New ATIS",
+    summary=(
+        "Same trip, busier airport. A second runway (18/36) now crosses Taxiway Alpha between "
+        "the ramp and Runway 27. Ground will tell you to hold short of it: read that back, "
+        "stop at the line, and get a clearance to cross. During your run-up a new ATIS comes "
+        "out with a new altimeter setting. Catch it, reset your altimeter, and tell Tower you "
+        "have the new information."
+    ),
+    airport=LEVEL_2_AIRPORT,
+    requires="level-1",
+    start_phase=Phase.PARKED,
+    start_position="Parked at Bad Brad Aviation (the FBO ramp), engine running",
+    start_active_freq="127.65",
+    start_standby_freq="121.9",
+    goals=[
+        "Listen to the ATIS and note the letter and altimeter",
+        "Call Ground for taxi; read back the runway, route AND the hold short of Runway 18",
+        "Taxi to Runway 18 and stop at the hold-short line (NEXT)",
+        "Tell Ground you're holding short of Runway 18 and ask to cross",
+        "Read back the crossing clearance, then taxi on to the run-up area",
+        "Listen for the new ATIS during your run-up; set the NEW altimeter",
+        "Set the transponder to 1200 and ALT",
+        "Call Tower ready for departure with the NEW ATIS letter, then take off",
+    ],
+    route_crossings={"27": ["18/36"]},
+    atis_update_on=Phase.RUNUP,
+    atis_wind_dirs=[240, 250, 260, 270, 280, 290, 300],
+    controller_notes=(
+        "LEVEL 2 RULES (important):\n"
+        "- Taxiing from Bad Brad Aviation to Runway 27 crosses Runway 18/36. Ground's taxi "
+        "clearance MUST end with the hold short: \"Cessna One Two Three Four Five, runway two "
+        "seven, taxi via Alpha, hold short of runway one eight.\" Put \"18\" in "
+        "new_clearance.hold_short. A readback that leaves out the hold short is NOT correct: "
+        "reply \"[call sign], read back hold short instructions.\" and keep the readback "
+        "pending.\n"
+        "- When the aircraft (phase HOLDING_SHORT_CROSSING) reports holding short of Runway 18 "
+        "and asks to cross, clear it: \"[call sign], cross runway one eight, continue taxi via "
+        "Alpha.\" with new_clearance type \"crossing\", runway \"18\", requires_readback "
+        "true. If the pilot just reports holding short without asking, give the same "
+        "clearance.\n"
+        "- A crossing readback must include \"cross runway one eight\" and the call sign. "
+        "If it doesn't, reply \"[call sign], read back crossing clearance.\"\n"
+        "- Don't set the phase when a crossing is read back; the server moves the airplane.\n"
+        "- The ATIS changes during the lesson. old_atis_letters in the context lists earlier "
+        "letters. If the pilot reports an old letter to Tower, say \"Information [current "
+        "letter] now current, altimeter [setting].\" before the clearance.\n"
+    ),
+    checklists={
+        Phase.RUNUP: ["altimeter"],
+        Phase.CLEARED_FOR_TAKEOFF: ["altimeter", "transponder"],
+    },
+    rubric=[
+        RubricItem(id="atis", label="Listened to the ATIS before calling", points=5, kind="atis"),
+        RubricItem(id="ground_taxi_request", label="Initial call to Ground", points=15, kind="call"),
+        RubricItem(id="taxi_readback", label="Taxi clearance readback (with hold short)",
+                   points=15, kind="call"),
+        RubricItem(id="crossing_request", label="Holding short / request to cross Runway 18",
+                   points=10, kind="call"),
+        RubricItem(id="crossing_readback", label="Crossing clearance readback", points=10,
+                   kind="call"),
+        RubricItem(id="altimeter", label="Altimeter set to the NEW ATIS setting", points=10,
+                   kind="checklist"),
+        RubricItem(id="transponder", label=CHECKLIST_LABELS["transponder"], points=10,
+                   kind="checklist"),
+        RubricItem(id="tower_departure_request", label="Ready-for-departure call to Tower",
+                   points=15, kind="call"),
+        RubricItem(id="takeoff_readback", label="Takeoff clearance readback", points=10, kind="call"),
+    ],
+    next_steps={
+        Phase.TAXIING: NextStep(
+            to=Phase.RUNUP,
+            message="You taxi along Alpha and pull into the run-up area next to Runway {rwy}. "
+                    "Do your engine run-up and before-takeoff checklist.",
+            position="Run-up area, Runway {rwy}",
+        ),
+        Phase.RUNUP: LEVEL_1.next_steps[Phase.RUNUP],
+        Phase.CLEARED_FOR_TAKEOFF: NextStep(
+            to=Phase.DEPARTING,
+            message="Full power... airspeed alive... rotate! You're airborne off Runway {rwy}. "
+                    "Level 2 complete!",
+            position="Airborne, climbing out from Runway {rwy}",
+            completes_level=True,
+        ),
+    },
+    blocked_next={
+        **LEVEL_1.blocked_next,
+        Phase.HOLDING_SHORT_CROSSING: "You're holding short of Runway 18. Never cross a runway "
+                                      "without a clearance — tell Ground where you are.",
+    },
+)
+
+LEVELS: dict[str, Level] = {LEVEL_1.id: LEVEL_1, LEVEL_2.id: LEVEL_2}

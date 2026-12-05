@@ -18,6 +18,7 @@ class Phase(StrEnum):
     PARKED = "PARKED"
     TAXI_REQUESTED = "TAXI_REQUESTED"        # taxi clearance issued, waiting for readback
     TAXIING = "TAXIING"
+    HOLDING_SHORT_CROSSING = "HOLDING_SHORT_CROSSING"   # stopped before a runway the route crosses
     RUNUP = "RUNUP"
     HOLDING_SHORT = "HOLDING_SHORT"
     LINE_UP_AND_WAIT = "LINE_UP_AND_WAIT"
@@ -42,7 +43,8 @@ P = Phase
 ALLOWED: dict[Phase, set[Phase]] = {
     P.PARKED: {P.TAXI_REQUESTED, P.TAXIING},
     P.TAXI_REQUESTED: {P.TAXIING, P.PARKED},
-    P.TAXIING: {P.RUNUP, P.HOLDING_SHORT},
+    P.TAXIING: {P.RUNUP, P.HOLDING_SHORT, P.HOLDING_SHORT_CROSSING},
+    P.HOLDING_SHORT_CROSSING: {P.TAXIING},
     P.RUNUP: {P.HOLDING_SHORT, P.TAXIING},
     P.HOLDING_SHORT: {P.LINE_UP_AND_WAIT, P.CLEARED_FOR_TAKEOFF, P.TAXIING},
     P.LINE_UP_AND_WAIT: {P.CLEARED_FOR_TAKEOFF, P.TAXIING},
@@ -68,7 +70,9 @@ AIRBORNE = {P.DEPARTING, P.CLOSED_TRAFFIC, P.OUTBOUND_LEAVING, P.INBOUND, P.PATT
 
 
 # Only the world (the NEXT button) moves the airplane into these; the controller can't.
-WORLD_ONLY = {P.RUNUP, P.DEPARTING}
+# (Leaving HOLDING_SHORT_CROSSING is also server-only: it happens when the pilot correctly
+# reads back a crossing clearance. See engine.apply.)
+WORLD_ONLY = {P.RUNUP, P.DEPARTING, P.HOLDING_SHORT_CROSSING}
 
 
 def can_transition(old: Phase, new: Phase) -> bool:
@@ -146,6 +150,10 @@ class SessionState(BaseModel):
     controlling_facility: Literal["ground", "tower"] | None = None
     clearances: list[Clearance] = []
     pending_readback: Clearance | None = None
+    crossing_runway: str | None = None     # runway we're holding short of, e.g. "18/36"
+    crossings_done: list[str] = []         # runways crossed (or cleared to cross) so far
+    atis_updated: bool = False             # has the mid-lesson ATIS update happened?
+    old_atis_letters: list[str] = []
     history: list[Transmission] = []       # last 20, sent to the AI each turn
     transcript: list[Transmission] = []    # whole flight, for the debrief
     score: Score = Field(default_factory=Score)

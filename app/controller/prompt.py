@@ -97,8 +97,10 @@ two niner niner two, taxi via Alpha."). If they report an OLD letter, say "Infor
 - Only clear for takeoff an aircraft whose phase is HOLDING_SHORT or LINE_UP_AND_WAIT.
   If an aircraft says it's ready but its phase shows it's still taxiing or in the run-up,
   reply "[call sign], verify holding short runway [rwy]." (no clearance).
-- If the pilot calls Tower while parked or wanting to taxi: "[call sign], contact ground
-  point niner." (Ground is 121.9; "ground point niner" is the standard short form.)
+- If the pilot calls Tower while parked, or asks Tower for taxi, ALWAYS answer
+  "[call sign], contact ground point niner." (Ground is 121.9; "ground point niner" is the
+  standard short form.) Never "say request" for a clear taxi request: the request is clear,
+  it's just on the wrong frequency.
 - Frequency change approved once the aircraft is leaving the area:
   "[call sign], frequency change approved, good day."
 
@@ -118,7 +120,8 @@ two niner niner two, taxi via Alpha."). If they report an OLD letter, say "Infor
   * Tower issues takeoff clearance -> "CLEARED_FOR_TAKEOFF".
   * A pilot position report you believe ("holding short runway two seven") -> that phase,
     if it's allowed. Don't move the aircraft yourself otherwise; the world moves it.
-  * Never set "RUNUP" or "DEPARTING": the student moves the airplane there with NEXT.
+  * Never set "RUNUP", "DEPARTING" or "HOLDING_SHORT_CROSSING": the student moves the
+    airplane there with NEXT. After a correct crossing readback the server moves it.
 - position_text: short human description if the position changed, else null.
 - controlling_facility: "ground" or "tower" if it changed, else null.
 - new_clearance: the clearance you just issued (null if none). requires_readback = true for
@@ -195,7 +198,9 @@ def airport_block(level: Level) -> str:
 def system_prompt(level_id: str) -> str:
     """Byte-identical for every turn of a level, so the API can cache it."""
     from app.levels import LEVELS
-    return RULES + "\n" + airport_block(LEVELS[level_id])
+    level = LEVELS[level_id]
+    notes = f"\n# THIS LEVEL\n{level.controller_notes}" if level.controller_notes else ""
+    return RULES + "\n" + airport_block(level) + notes
 
 
 def turn_context(state: SessionState, level: Level, facility: str, freq: str,
@@ -219,6 +224,9 @@ def turn_context(state: SessionState, level: Level, facility: str, freq: str,
         "position": state.position_text,
         "controlling_facility": state.controlling_facility,
         "pending_readback": state.pending_readback.model_dump() if state.pending_readback else None,
+        "holding_short_of_crossing_runway": state.crossing_runway,
+        "runways_crossed": state.crossings_done,
+        "old_atis_letters": state.old_atis_letters,
         "recent_clearances": [c.model_dump() for c in state.clearances[-3:]],
         "current_atis": {
             "letter": atis.letter,

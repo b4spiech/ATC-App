@@ -678,12 +678,20 @@ $("next").onclick = async () => {
   unlockAudio();
   const r = await api("/api/next", {
     method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ session_id: state.session_id }),
+    body: JSON.stringify({ session_id: state.session_id, speech_rate: rate(),
+                           want_audio: $("voiceMode").value === "radio" }),
   });
   state = r.state;
   $("nextMsg").textContent = r.message;
   if (r.moved) addMsg("sys", "", r.message);
   render();
+  if (r.broadcast) {
+    // A controller announces the new ATIS on your frequency.
+    const b = r.broadcast;
+    addMsg("ctl", `${b.facility.toUpperCase()} · all aircraft`, b.display_text,
+           `<div class="spoken">🔊 ${esc(b.spoken_text)}</div>`, b);
+    await speak(b);
+  }
   if (state.complete && state.grade) {
     recordProgress(state.level_id, state.grade.percent);
     setTimeout(showDebrief, 3500);   // let the takeoff animation play first

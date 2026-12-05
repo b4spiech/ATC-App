@@ -42,7 +42,18 @@ def check_element(element: str, text: str, call_type: str, state: SessionState,
         return _has(text, f"information {state.atis.letter}") or _has(text, state.atis.letter)
     if e == "runway":
         return _has(text, f"runway {say.digits(state.atis.active_runway)}")
+    crossing = _crossing_ends(state, level)
+    if crossing and e.startswith("hold short"):
+        return _has(text, "hold short") and any(_has(text, say.digits(x)) for x in crossing)
+    if crossing and e.startswith("cross runway"):
+        return _has(text, "cross") and any(_has(text, say.digits(x)) for x in crossing)
     return None
+
+
+def _crossing_ends(state: SessionState, level: Level) -> list[str]:
+    """Runway ends ('18', '36') of the runways this taxi route crosses."""
+    runways = level.route_crossings.get(state.atis.active_runway, [])
+    return [end for r in runways for end in r.split("/")]
 
 
 OMISSION_WORDS = re.compile(r"\b(missing|omit|omitted|did not say|didn't say|left out|forgot|"

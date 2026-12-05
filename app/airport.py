@@ -135,14 +135,128 @@ LEVEL_1_AIRPORT = Airport(
     ],
     diagram={
         "viewBox": [0, 0, 600, 360],
-        "runway": {"x1": 60, "x2": 540, "y": 270, "width": 22,
-                   "ends": {"9": "west", "27": "east"}},
-        "taxiway": {"name": "A", "y": 200, "x1": 80, "x2": 520,
-                    "connectors": {"west": 80, "east": 520}},
-        "hold_short_y": 240,
-        "runup": {"west": [100, 178], "east": [500, 178]},
-        "ramp": {"x": 235, "y": 95, "w": 130, "h": 60, "connector_x": 300,
-                 "label": "Bad Brad Aviation"},
+        "runways": [
+            {"id": "9/27", "x1": 60, "y1": 270, "x2": 540, "y2": 270, "width": 22,
+             "caption": "RUNWAY 9 – 27 · 5,000 ft"},
+        ],
+        "runway_labels": [{"end": "9", "x": 40, "y": 275}, {"end": "27", "x": 562, "y": 275}],
+        "taxiways": [
+            {"points": [[80, 270], [80, 200], [520, 200], [520, 270]]},
+            {"points": [[300, 155], [300, 200]]},
+        ],
+        "taxiway_signs": [{"x": 210, "y": 180, "text": "A"}, {"x": 390, "y": 180, "text": "A"}],
+        "hold_shorts": [{"x": 80, "y": 240, "toward": "s"}, {"x": 520, "y": 240, "toward": "s"}],
+        "runups": [[100, 178], [500, 178]],
+        "ramp": {"x": 235, "y": 95, "w": 130, "h": 60, "label": "Bad Brad Aviation"},
         "fbo_building": {"x": 255, "y": 62, "w": 90, "h": 30},
+        # Airplane positions for each phase when Runway 27 is active: [x, y, heading].
+        # A "path" animates through its points. Runway 9 mirrors everything (mirror_x).
+        "mirror_x_for": ["9"],
+        "route": [[300, 125], [300, 200], [520, 200], [520, 232]],
+        "poses": {
+            "PARKED": {"to": [300, 125, 180]},
+            "TAXI_REQUESTED": {"to": [300, 125, 180]},
+            "TAXIING": {"path": [[300, 125, 180], [300, 200, 90], [470, 200, 90]], "secs": 5},
+            "RUNUP": {"path": [[470, 200, 90], [500, 178, 45]], "secs": 1.5},
+            "HOLDING_SHORT": {"path": [[500, 178, 90], [520, 200, 135], [520, 232, 180]], "secs": 2},
+            "LINE_UP_AND_WAIT": {"path": [[520, 232, 180], [520, 270, 225], [522, 270, 270]], "secs": 2},
+            "CLEARED_FOR_TAKEOFF": {"to": [522, 270, 270]},
+            "DEPARTING": {"path": [[522, 270, 270], [200, 270, 270], [50, 200, 270]],
+                          "secs": 4, "climb": True},
+        },
+    },
+)
+
+
+LEVEL_2_AIRPORT = Airport(
+    name="Bad Brad Municipal Airport",
+    identifier="BBM",
+    ground_name="Bad Brad Ground",
+    tower_name="Bad Brad Tower",
+    airspace="Class D, surface to 2,500 ft AGL (3,200 ft MSL), 4 NM radius",
+    field_elevation_ft=700,
+    pattern_altitude_ft=1700,
+    class_d_ceiling_msl_ft=3200,
+    frequencies=Frequencies(atis="127.65", ground="121.9", tower="118.7"),
+    runways=[
+        Runway(ends=("9", "27"), length_ft=5000, width_ft=100,
+               traffic={"9": "left", "27": "left"}),
+        Runway(ends=("18", "36"), length_ft=3200, width_ft=75,
+               traffic={"18": "right", "36": "left"}),
+    ],
+    taxiways=[
+        Taxiway(
+            name="Alpha",
+            description=(
+                "Full-length parallel taxiway on the north side of Runway 9/27, joining it only "
+                "at the two ends. The Bad Brad Aviation ramp joins Alpha west of midfield. "
+                "East of the ramp, Alpha CROSSES Runway 18/36 (hold-short lines on Alpha on "
+                "both sides of 18/36). So taxiing from Bad Brad Aviation to Runway 27 crosses "
+                "Runway 18/36; taxiing to Runway 9 does not."
+            ),
+        ),
+    ],
+    hold_short_points=[
+        HoldShortPoint(id="A-27", taxiway="Alpha", runway_end="27",
+                       description="Holding short Runway 27 at Alpha (east end)"),
+        HoldShortPoint(id="A-9", taxiway="Alpha", runway_end="9",
+                       description="Holding short Runway 9 at Alpha (west end)"),
+        HoldShortPoint(id="A-18W", taxiway="Alpha", runway_end="18",
+                       description="Holding short Runway 18 on Alpha, west side (eastbound)"),
+        HoldShortPoint(id="A-18E", taxiway="Alpha", runway_end="18",
+                       description="Holding short Runway 18 on Alpha, east side (westbound)"),
+    ],
+    locations={
+        "Bad Brad Aviation": "The FBO ramp, north of Alpha, west of Runway 18/36. Ramp is "
+                             "uncontrolled; aircraft enter Alpha from the ramp.",
+        "run-up area Runway 27": "Beside Alpha at the east end, past Runway 18/36, just before "
+                                 "the Runway 27 hold-short line.",
+        "run-up area Runway 9": "Beside Alpha at the west end, just before the Runway 9 "
+                                "hold-short line.",
+    },
+    reporting_points=LEVEL_1_AIRPORT.reporting_points,
+    notes=[
+        "VFR only. No clearance delivery.",
+        "Runway 18/36 is the crosswind runway, inactive unless the crosswind on 9/27 is over "
+        "12 knots. It intersects Runway 9/27 east of midfield and crosses Taxiway Alpha.",
+        "Tower is always open in the simulator.",
+    ],
+    diagram={
+        "viewBox": [0, 0, 600, 380],
+        "runways": [
+            {"id": "9/27", "x1": 60, "y1": 290, "x2": 540, "y2": 290, "width": 22,
+             "caption": "RUNWAY 9 – 27 · 5,000 ft"},
+            {"id": "18/36", "x1": 430, "y1": 40, "x2": 430, "y2": 345, "width": 16,
+             "caption": ""},
+        ],
+        "runway_labels": [{"end": "9", "x": 40, "y": 295}, {"end": "27", "x": 562, "y": 295},
+                          {"end": "18", "x": 430, "y": 28}, {"end": "36", "x": 430, "y": 362}],
+        "taxiways": [
+            {"points": [[80, 290], [80, 215], [520, 215], [520, 290]]},
+            {"points": [[240, 170], [240, 215]]},
+        ],
+        "taxiway_signs": [{"x": 160, "y": 195, "text": "A"}, {"x": 330, "y": 195, "text": "A"},
+                          {"x": 480, "y": 240, "text": "A"}],
+        "hold_shorts": [{"x": 80, "y": 258, "toward": "s"}, {"x": 520, "y": 258, "toward": "s"},
+                        {"x": 405, "y": 215, "toward": "e"}, {"x": 455, "y": 215, "toward": "w"}],
+        "runups": [[100, 193], [500, 190]],
+        "ramp": {"x": 175, "y": 110, "w": 130, "h": 60, "label": "Bad Brad Aviation"},
+        "fbo_building": {"x": 195, "y": 77, "w": 90, "h": 30},
+        "mirror_x_for": [],
+        "route": [[240, 140], [240, 215], [520, 215], [520, 250]],
+        "crossing_stop": [392, 215, 90],
+        "poses": {
+            "PARKED": {"to": [240, 140, 180]},
+            "TAXI_REQUESTED": {"to": [240, 140, 180]},
+            "TAXIING": {"path": [[240, 140, 180], [240, 215, 90], [392, 215, 90]], "secs": 4},
+            "HOLDING_SHORT_CROSSING": {"to": [392, 215, 90]},
+            "TAXIING_AFTER_CROSSING": {"path": [[392, 215, 90], [470, 215, 90]], "secs": 2.5},
+            "RUNUP": {"path": [[470, 215, 90], [500, 190, 45]], "secs": 1.5},
+            "HOLDING_SHORT": {"path": [[500, 190, 90], [520, 215, 135], [520, 250, 180]], "secs": 2},
+            "LINE_UP_AND_WAIT": {"path": [[520, 250, 180], [520, 290, 225], [522, 290, 270]], "secs": 2},
+            "CLEARED_FOR_TAKEOFF": {"to": [522, 290, 270]},
+            "DEPARTING": {"path": [[522, 290, 270], [200, 290, 270], [50, 220, 270]],
+                          "secs": 4, "climb": True},
+        },
     },
 )

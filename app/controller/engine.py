@@ -92,7 +92,8 @@ def validate(resp: ControllerResponse, state: SessionState, facility: str) -> No
 
 def apply(resp: ControllerResponse, state: SessionState, facility: str, level: Level) -> None:
     patch = resp.state_patch
-    if patch.phase and Phase(patch.phase) not in WORLD_ONLY:
+    if patch.phase and Phase(patch.phase) not in WORLD_ONLY \
+            and state.phase != Phase.HOLDING_SHORT_CROSSING:   # only a crossing readback frees it
         state.phase = Phase(patch.phase)
     if patch.position_text:
         state.position_text = patch.position_text
@@ -103,16 +104,21 @@ def apply(resp: ControllerResponse, state: SessionState, facility: str, level: L
 
     rb = resp.readback_eval
     if state.pending_readback and rb.required and rb.correct:
-        state.pending_readback.readback_ok = True
+        confirmed = state.pending_readback
+        confirmed.readback_ok = True
         state.pending_readback = None
+        if is_crossing(confirmed):
+            _crossed(state, level, confirmed)
 
     if patch.new_clearance:
         c = patch.new_clearance
         clearance = Clearance(type=c.type, runway=c.runway, route=c.route,
                               hold_short=c.hold_short, text=c.text,
                               requires_readback=c.requires_readback, issued_by=facility)
+        if is_crossing(clearance):
+            clearance.requires_readback = True    # runway crossings are always read back
         state.clearances.append(clearance)
-        if c.requires_readback:
+        if clearance.requires_readback:
             state.pending_readback = clearance
 
     if facility not in state.contacted:
@@ -134,6 +140,25 @@ def apply(resp: ControllerResponse, state: SessionState, facility: str, level: L
     state.score.phraseology += clamp(d.phraseology)
     state.score.readback += clamp(d.readback)
     state.score.situational += clamp(d.situational)
+
+
+def is_crossing(c: Clearance) -> bool:
+    return c.type == "crossing" or " cross runway" in f" {c.text.lower()}"
+
+
+def _crossed(state: SessionState, level: Level, c: Clearance) -> None:
+    """A crossing clearance was read back correctly: the airplane may cross."""
+    rwy = state.atis.active_runway
+    todo = [r for r in level.route_crossings.get(rwy, []) if r not in state.crossings_done]
+    target = state.crossing_runway or next(
+        (r for r in todo if c.runway and c.runway in r.split("/")), todo[0] if todo else None)
+    if target and target not in state.crossings_done:
+        state.crossings_done.append(target)
+    if state.phase == Phase.HOLDING_SHORT_CROSSING:
+        state.phase = Phase.TAXIING
+        state.position_text = (f"Crossed Runway {target.split('/')[0]}, taxiing on Alpha to "
+                               f"Runway {rwy}" if target else state.position_text)
+    state.crossing_runway = None
 
 
 def ask_model(state: SessionState, level: Level, facility: str, freq: str, text: str,
