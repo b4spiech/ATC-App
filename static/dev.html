@@ -509,7 +509,7 @@ async function transmit({ text = "", audio = null, mime = "" } = {}) {
     form.append("text", text.trim());
     form.append("speech_rate", rate());
     form.append("want_audio", $("voiceMode").value === "radio");
-    if (audio) form.append("audio", audio, mime.includes("mp4") ? "ptt.mp4" : mime.includes("ogg") ? "ptt.ogg" : "ptt.webm");
+    if (audio) form.append("audio", audio, mime.includes("wav") ? "ptt.wav" : mime.includes("mp4") ? "ptt.mp4" : mime.includes("ogg") ? "ptt.ogg" : "ptt.webm");
     const r = await api("/api/transmit", { method: "POST", body: form });
     if (pending) pending.querySelector(".meta + div").textContent = r.pilot_transcript || "(nothing heard)";
     state = r.state;
@@ -553,9 +553,9 @@ function micHelp() {
     : browserSTT ? "Using the browser's speech recognition (free, less accurate with aviation words). Works best in Chrome or Edge."
     : "Speech isn't available in this browser yet — type your calls below.";
 }
-$("micMode").onchange = micHelp;
+$("micMode").onchange = () => { micHelp(); if (state) ptt.warmUp(); };
 
-createPTT({
+const ptt = createPTT({
   button: $("ptt"),
   getMode: () => ($("micMode").value === "server" && serverSTT ? "server" : "browser"),
   canTransmit: () => {
@@ -564,7 +564,9 @@ createPTT({
     if ($("micMode").value === "browser" && !browserSTT && !serverSTT) return false;
     return true;
   },
-  onStart: () => { unlockAudio(); micClick(); $("txLight").classList.add("on"); $("micStatus").textContent = "🔴 Transmitting… let go when you're done."; },
+  onStart: () => { unlockAudio(); $("txLight").classList.add("on"); $("micStatus").textContent = "🎙 Opening the mic… start talking at the click."; },
+  // The click means the mic is really listening now.
+  onReady: () => { micClick(); $("micStatus").textContent = "🔴 Transmitting… let go when you're done."; },
   onStop: () => { $("txLight").classList.remove("on"); micClick(); micHelp(); },
   onAudio: (blob, mime) => transmit({ audio: blob, mime }),
   onText: (text) => text ? transmit({ text }) : addMsg("sys", "", "Didn't catch anything — hold the button a little longer while you talk."),
@@ -702,6 +704,7 @@ $("start").onclick = () => startFlight($("level").value);
 $("level").onchange = fillLevels;
 
 async function startFlight(levelId) {
+  try { ptt.warmUp(); } catch { /* push-to-talk not set up yet */ }   // mic permission now, not on the first call
   try {
     stopAudio();
     const r = await postJSON("/api/session", { level_id: levelId, aircraft_type: $("actype").value,
