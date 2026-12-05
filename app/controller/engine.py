@@ -1,0 +1,224 @@
+"""One radio exchange: pilot text in -> controller reply + instructor feedback + new state.
+
+The AI proposes, the server decides: anything illegal is rejected and the AI gets one
+retry. If it fails twice, the controller just says "say again" (which is also what a real
+controller does when something doesn't make sense).
+"""
+import json
+import logging
+import time
+
+import anthropic
+
+from app import phraseology as say
+from app.airport import normalize_freq
+from app.config import get_settings
+from app.controller.prompt import system_prompt, turn_context
+from app.controller.schema import ControllerResponse
+from app.levels import Level
+from app.state import Clearance, Phase, SessionState, can_transition
+
+log = logging.getLogger("atc.engine")
+
+_client: anthropic.Anthropic | None = None
+
+
+def client() -> anthropic.Anthropic:
+    global _client
+    if _client is None:
+        key = get_settings().anthropic_api_key or None  # None -> SDK reads the environment
+        _client = anthropic.Anthropic(api_key=key)
+    return _client
+
+
+class PatchRejected(Exception):
+    pass
+
+
+def _no_reply(state: SessionState, text: str, freq: str, note: str, hint: str) -> dict:
+    return {
+        "pilot_transcript": text,
+        "respond": False,
+        "facility": None,
+        "spoken_text": "",
+        "display_text": "",
+        "instructor": {"summary": note, "went_well": [], "fix": [], "example_call": "",
+                       "next_hint": hint, "score_delta": None},
+        "readback_eval": None,
+    }
+
+
+def _say_again(state: SessionState, level: Level, facility: str, known_caller: bool) -> dict:
+    name = level.airport.ground_name if facility == "ground" else level.airport.tower_name
+    if known_caller:
+        cs_spoken = state.callsign_abbrev if state.callsign_abbreviated else state.callsign_full
+        cs_display = say.callsign_display(state.aircraft_type, state.tail_number,
+                                          state.callsign_abbreviated)
+        spoken, display = f"{cs_spoken}, say again.", f"{cs_display}, say again."
+    else:
+        spoken = display = f"Station calling {name}, say again."
+    return {"respond": True, "facility": facility, "spoken_text": spoken,
+            "display_text": display, "instructor": {
+                "summary": "The controller couldn't understand that transmission.",
+                "went_well": [], "fix": ["Speak clearly: who you're calling, who you are, "
+                                         "where you are, what you want."],
+                "example_call": "", "next_hint": "Try the call again.", "score_delta": None},
+            "readback_eval": None}
+
+
+def validate(resp: ControllerResponse, state: SessionState, facility: str) -> None:
+    """Raise PatchRejected with a reason the model can fix."""
+    patch = resp.state_patch
+    if patch.phase is not None:
+        try:
+            new = Phase(patch.phase)
+        except ValueError:
+            raise PatchRejected(f"'{patch.phase}' is not a valid phase.")
+        if not can_transition(state.phase, new):
+            raise PatchRejected(
+                f"Illegal phase change {state.phase.value} -> {new.value}. "
+                f"Allowed from {state.phase.value}: stay, or one of the allowed_next_phases.")
+        if new == Phase.CLEARED_FOR_TAKEOFF and facility != "tower":
+            raise PatchRejected("Only tower can clear an aircraft for takeoff.")
+    if resp.respond and not resp.spoken_text.strip():
+        raise PatchRejected("respond is true but spoken_text is empty.")
+    rb = resp.readback_eval
+    if rb.required and not rb.correct and not resp.respond:
+        raise PatchRejected("The readback was required and incorrect/incomplete, "
+                            "so the controller must respond (correct it or ask for readback).")
+
+
+def apply(resp: ControllerResponse, state: SessionState, facility: str) -> None:
+    patch = resp.state_patch
+    if patch.phase:
+        state.phase = Phase(patch.phase)
+    if patch.position_text:
+        state.position_text = patch.position_text
+    if patch.controlling_facility:
+        state.controlling_facility = patch.controlling_facility
+    if patch.callsign_abbreviated:
+        state.callsign_abbreviated = True
+
+    rb = resp.readback_eval
+    if state.pending_readback and rb.required and rb.correct:
+        state.pending_readback.readback_ok = True
+        state.pending_readback = None
+
+    if patch.new_clearance:
+        c = patch.new_clearance
+        clearance = Clearance(type=c.type, runway=c.runway, route=c.route,
+                              hold_short=c.hold_short, text=c.text,
+                              requires_readback=c.requires_readback, issued_by=facility)
+        state.clearances.append(clearance)
+        if c.requires_readback:
+            state.pending_readback = clearance
+
+    if facility not in state.contacted:
+        state.contacted.append(facility)
+    state.callsign_confirmed = True
+
+    d = resp.instructor.score_delta
+    clamp = lambda v: max(-2, min(2, v))  # noqa: E731
+    state.score.phraseology += clamp(d.phraseology)
+    state.score.readback += clamp(d.readback)
+    state.score.situational += clamp(d.situational)
+
+
+def ask_model(state: SessionState, level: Level, facility: str, freq: str, text: str,
+              retry_error: str | None = None) -> tuple[ControllerResponse | None, dict]:
+    s = get_settings()
+    t0 = time.perf_counter()
+    response = client().messages.parse(
+        model=s.anthropic_model,
+        max_tokens=8000,
+        system=[{"type": "text", "text": system_prompt(level.id),
+                 "cache_control": {"type": "ephemeral"}}],
+        messages=[{"role": "user",
+                   "content": turn_context(state, level, facility, freq, text, retry_error)}],
+        output_config={"effort": s.anthropic_effort},
+        output_format=ControllerResponse,
+        thinking={"type": s.anthropic_thinking},
+    )
+    u = response.usage
+    usage = {
+        "llm_ms": round((time.perf_counter() - t0) * 1000),
+        "input_tokens": u.input_tokens,
+        "cache_read": u.cache_read_input_tokens,
+        "cache_write": u.cache_creation_input_tokens,
+        "output_tokens": u.output_tokens,
+        "stop_reason": response.stop_reason,
+    }
+    log.info("llm session=%s %s", state.session_id[:8], json.dumps(usage))
+    if response.stop_reason != "end_turn" or response.parsed_output is None:
+        return None, usage
+    return response.parsed_output, usage
+
+
+def handle_transmission(state: SessionState, level: Level, freq: str, text: str) -> dict:
+    t_start = time.perf_counter()
+    freq = normalize_freq(freq)
+    text = (text or "").strip()
+    facility = level.airport.facility_for(freq)
+    state.score.transmissions += 1
+    state.log("pilot", text, facility=facility, freq=freq)
+
+    if facility == "atis":
+        result = _no_reply(state, text, freq,
+                           "You transmitted on the ATIS frequency. ATIS is a recording — "
+                           "it can't hear you, so nobody answers.",
+                           f"Switch to Ground ({level.airport.frequencies.ground}) "
+                           "or Tower to talk to a controller.")
+    elif facility is None:
+        result = _no_reply(state, text, freq,
+                           f"Nobody is listening on {freq}. You heard silence — that's a clue "
+                           "you're on the wrong frequency.",
+                           f"Ground is {level.airport.frequencies.ground}, "
+                           f"Tower is {level.airport.frequencies.tower}.")
+    elif sum(ch.isalpha() for ch in text) < 3:
+        result = _say_again(state, level, facility, known_caller=False)
+    else:
+        result = _run_model(state, level, facility, freq, text)
+
+    result["pilot_transcript"] = text
+    if result.get("respond") and result.get("display_text"):
+        state.log("controller", result["display_text"], facility=result["facility"], freq=freq)
+    result["latency_ms"] = {**result.get("latency_ms", {}),
+                            "total": round((time.perf_counter() - t_start) * 1000)}
+    result["state"] = state.public()
+    return result
+
+
+def _run_model(state: SessionState, level: Level, facility: str, freq: str, text: str) -> dict:
+    error = None
+    usage_all = []
+    for attempt in range(2):
+        try:
+            resp, usage = ask_model(state, level, facility, freq, text, retry_error=error)
+        except anthropic.APIError as e:
+            log.error("Anthropic API error: %s", e)
+            out = _say_again(state, level, facility, known_caller=True)
+            out["instructor"]["summary"] = f"(Server problem talking to the AI: {type(e).__name__})"
+            return out
+        usage_all.append(usage)
+        if resp is None:
+            error = f"The response did not complete (stop_reason={usage['stop_reason']})."
+            continue
+        resp.facility = facility  # you can only be answered by whoever owns this frequency
+        resp.spoken_text = say.sanitize_spoken(resp.spoken_text)
+        try:
+            validate(resp, state, facility)
+        except PatchRejected as e:
+            state.rejected_patches += 1
+            log.warning("patch rejected (attempt %d): %s", attempt + 1, e)
+            error = str(e)
+            continue
+        apply(resp, state, facility)
+        out = resp.model_dump()
+        out["latency_ms"] = {"llm": sum(u["llm_ms"] for u in usage_all)}
+        out["usage"] = usage_all
+        return out
+
+    out = _say_again(state, level, facility, known_caller=True)
+    out["usage"] = usage_all
+    out["latency_ms"] = {"llm": sum(u["llm_ms"] for u in usage_all)}
+    return out

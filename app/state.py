@@ -1,0 +1,148 @@
+"""Session state. The SERVER is the source of truth — the AI only proposes changes.
+
+The phase machine below decides which changes are legal. If the AI proposes an illegal
+jump (for example PARKED -> CLEARED_TO_LAND), the patch is rejected.
+"""
+import time
+import uuid
+from enum import StrEnum
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+from app import phraseology as say
+from app.atis import Atis
+
+
+class Phase(StrEnum):
+    PARKED = "PARKED"
+    TAXI_REQUESTED = "TAXI_REQUESTED"        # taxi clearance issued, waiting for readback
+    TAXIING = "TAXIING"
+    RUNUP = "RUNUP"
+    HOLDING_SHORT = "HOLDING_SHORT"
+    LINE_UP_AND_WAIT = "LINE_UP_AND_WAIT"
+    CLEARED_FOR_TAKEOFF = "CLEARED_FOR_TAKEOFF"
+    DEPARTING = "DEPARTING"
+    CLOSED_TRAFFIC = "CLOSED_TRAFFIC"
+    OUTBOUND_LEAVING = "OUTBOUND_LEAVING"
+    INBOUND = "INBOUND"
+    PATTERN_ENTRY = "PATTERN_ENTRY"
+    DOWNWIND = "DOWNWIND"
+    BASE = "BASE"
+    FINAL = "FINAL"
+    CLEARED_TO_LAND = "CLEARED_TO_LAND"
+    LANDED_ROLLOUT = "LANDED_ROLLOUT"
+    EXITED_RUNWAY = "EXITED_RUNWAY"
+    TAXI_TO_PARKING = "TAXI_TO_PARKING"
+    SHUTDOWN = "SHUTDOWN"
+
+
+P = Phase
+# Which phase can follow which. Staying in the same phase is always allowed.
+ALLOWED: dict[Phase, set[Phase]] = {
+    P.PARKED: {P.TAXI_REQUESTED, P.TAXIING},
+    P.TAXI_REQUESTED: {P.TAXIING, P.PARKED},
+    P.TAXIING: {P.RUNUP, P.HOLDING_SHORT},
+    P.RUNUP: {P.HOLDING_SHORT, P.TAXIING},
+    P.HOLDING_SHORT: {P.LINE_UP_AND_WAIT, P.CLEARED_FOR_TAKEOFF, P.TAXIING},
+    P.LINE_UP_AND_WAIT: {P.CLEARED_FOR_TAKEOFF, P.TAXIING},
+    P.CLEARED_FOR_TAKEOFF: {P.DEPARTING, P.HOLDING_SHORT},
+    P.DEPARTING: {P.CLOSED_TRAFFIC, P.OUTBOUND_LEAVING},
+    P.CLOSED_TRAFFIC: {P.DOWNWIND, P.BASE, P.FINAL, P.CLEARED_TO_LAND},
+    P.OUTBOUND_LEAVING: set(),
+    P.INBOUND: {P.PATTERN_ENTRY, P.DOWNWIND, P.BASE, P.FINAL},
+    P.PATTERN_ENTRY: {P.DOWNWIND, P.BASE, P.FINAL},
+    P.DOWNWIND: {P.BASE, P.FINAL, P.CLEARED_TO_LAND},
+    P.BASE: {P.FINAL, P.CLEARED_TO_LAND},
+    P.FINAL: {P.CLEARED_TO_LAND, P.CLOSED_TRAFFIC},
+    P.CLEARED_TO_LAND: {P.LANDED_ROLLOUT, P.CLOSED_TRAFFIC, P.DEPARTING},
+    P.LANDED_ROLLOUT: {P.EXITED_RUNWAY},
+    P.EXITED_RUNWAY: {P.TAXI_TO_PARKING},
+    P.TAXI_TO_PARKING: {P.SHUTDOWN},
+    P.SHUTDOWN: set(),
+}
+
+# Phases where the aircraft is in the air (talks to tower, not ground).
+AIRBORNE = {P.DEPARTING, P.CLOSED_TRAFFIC, P.OUTBOUND_LEAVING, P.INBOUND, P.PATTERN_ENTRY,
+            P.DOWNWIND, P.BASE, P.FINAL, P.CLEARED_TO_LAND}
+
+
+def can_transition(old: Phase, new: Phase) -> bool:
+    return old == new or new in ALLOWED[old]
+
+
+class Clearance(BaseModel):
+    type: Literal["taxi", "hold_short", "line_up_and_wait", "takeoff", "crossing",
+                  "frequency_change", "landing", "other"]
+    runway: str | None = None
+    route: list[str] = []
+    hold_short: list[str] = []
+    text: str = ""
+    requires_readback: bool = False
+    readback_ok: bool = False
+    issued_by: str = ""
+
+
+class Transmission(BaseModel):
+    who: Literal["pilot", "controller", "system"]
+    facility: str | None = None      # "ground", "tower", "atis"
+    freq: str | None = None
+    text: str
+    t: float = Field(default_factory=time.time)
+
+
+class Score(BaseModel):
+    phraseology: int = 0
+    readback: int = 0
+    situational: int = 0
+    transmissions: int = 0
+
+
+class Radio(BaseModel):
+    active_freq: str
+    standby_freq: str
+
+
+class SessionState(BaseModel):
+    session_id: str = Field(default_factory=lambda: uuid.uuid4().hex)
+    level_id: str
+    mode: Literal["student", "checkride"] = "student"
+
+    aircraft_type: str = "Cessna"
+    tail_number: str = "N12345"
+    callsign_abbreviated: bool = False      # has the CONTROLLER abbreviated it yet?
+    callsign_confirmed: bool = False        # has the pilot made initial contact?
+    contacted: list[str] = []               # facilities the pilot has talked to
+
+    radio: Radio
+    atis: Atis
+    phase: Phase = Phase.PARKED
+    position_text: str = ""
+    controlling_facility: Literal["ground", "tower"] | None = None
+    clearances: list[Clearance] = []
+    pending_readback: Clearance | None = None
+    history: list[Transmission] = []
+    score: Score = Field(default_factory=Score)
+    complete: bool = False
+    rejected_patches: int = 0
+
+    @property
+    def callsign_full(self) -> str:
+        return say.callsign_full(self.aircraft_type, self.tail_number)
+
+    @property
+    def callsign_abbrev(self) -> str:
+        return say.callsign_abbrev(self.aircraft_type, self.tail_number)
+
+    def log(self, who: str, text: str, facility: str | None = None, freq: str | None = None):
+        self.history.append(Transmission(who=who, text=text, facility=facility, freq=freq))
+        self.history = self.history[-20:]
+
+    def public(self) -> dict:
+        """What the browser gets to see."""
+        data = self.model_dump(mode="json")
+        data["callsign_full"] = self.callsign_full
+        data["callsign_abbrev"] = self.callsign_abbrev
+        data["callsign_display"] = say.callsign_display(
+            self.aircraft_type, self.tail_number, self.callsign_abbreviated)
+        return data

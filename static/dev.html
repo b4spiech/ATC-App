@@ -1,0 +1,339 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bad Brad Tower — Text Trainer</title>
+<style>
+  :root {
+    --bg: #0e1215; --panel: #171d22; --edge: #2a333b; --text: #dfe6ea; --muted: #8a979f;
+    --green: #39d98a; --amber: #ffb547; --red: #ff5c5c; --blue: #6cb6ff;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  header { padding: 12px 20px; border-bottom: 1px solid var(--edge); display: flex;
+           align-items: baseline; gap: 16px; flex-wrap: wrap; }
+  header h1 { margin: 0; font-size: 20px; letter-spacing: .5px; }
+  header h1 span { color: var(--amber); }
+  header .sub { color: var(--muted); }
+  main { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(300px, 1fr); gap: 16px;
+         padding: 16px 20px; max-width: 1300px; }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+  .panel { background: var(--panel); border: 1px solid var(--edge); border-radius: 8px;
+           padding: 14px; margin-bottom: 16px; }
+  .panel h2 { margin: 0 0 10px; font-size: 13px; text-transform: uppercase; letter-spacing: 1px;
+              color: var(--muted); font-weight: 600; }
+  label { color: var(--muted); font-size: 13px; }
+  input, select, button { font: inherit; color: var(--text); background: #0b0f12;
+                          border: 1px solid var(--edge); border-radius: 6px; padding: 7px 10px; }
+  button { cursor: pointer; background: #23303a; }
+  button:hover { border-color: var(--blue); }
+  button.primary { background: #1c4a33; border-color: #2a7a52; }
+  button:disabled { opacity: .45; cursor: default; }
+  .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+
+  /* Radio */
+  .radio { display: flex; gap: 14px; align-items: stretch; flex-wrap: wrap; }
+  .freqbox { background: #050708; border: 1px solid var(--edge); border-radius: 6px;
+             padding: 6px 12px; min-width: 150px; }
+  .freqbox .tag { font-size: 11px; color: var(--muted); letter-spacing: 1px; }
+  .freqbox .val { font: 600 28px/1.1 ui-monospace, "SF Mono", Menlo, monospace; }
+  .active .val { color: var(--green); }
+  .standby .val { color: var(--amber); }
+  .standby input { width: 110px; font: 600 24px ui-monospace, monospace; color: var(--amber);
+                   background: transparent; border: none; padding: 0; }
+  .who { font-size: 12px; color: var(--muted); margin-top: 2px; min-height: 16px; }
+  .chips button { padding: 3px 9px; font-size: 12px; }
+
+  /* Transcript */
+  #log { height: 340px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px;
+         padding: 4px; }
+  .msg { max-width: 82%; padding: 8px 11px; border-radius: 8px; }
+  .msg .meta { font-size: 11px; color: var(--muted); margin-bottom: 2px; letter-spacing: .5px; }
+  .msg.pilot { align-self: flex-end; background: #1d3550; }
+  .msg.ctl { align-self: flex-start; background: #23331f; }
+  .msg.ctl .spoken { font-size: 12px; color: var(--muted); margin-top: 4px; font-style: italic; }
+  .msg.sys { align-self: center; background: transparent; color: var(--amber); font-size: 13px;
+             text-align: center; max-width: 95%; }
+  .msg.silent { align-self: flex-start; color: var(--muted); font-size: 13px; font-style: italic; }
+  .compose { display: flex; gap: 8px; margin-top: 10px; }
+  .compose input { flex: 1; }
+
+  /* Instructor */
+  #instructor .summary { font-weight: 600; margin-bottom: 6px; }
+  #instructor ul { margin: 4px 0 8px 18px; padding: 0; }
+  #instructor .good li::marker { color: var(--green); }
+  #instructor .fix li::marker { color: var(--amber); }
+  #instructor .example { background: #0b0f12; border-left: 3px solid var(--blue); padding: 8px 10px;
+                         margin: 8px 0; font-size: 14px; }
+  #instructor .hint { color: var(--green); }
+  .score { display: flex; gap: 14px; font-size: 13px; color: var(--muted); }
+  .score b { color: var(--text); }
+
+  #position .phase { font: 600 13px ui-monospace, monospace; color: var(--blue); }
+  #position .where { font-size: 17px; margin: 4px 0 10px; }
+  #atisText { background: #0b0f12; padding: 10px; border-radius: 6px; font-size: 14px; }
+  .goals li.done { color: var(--muted); text-decoration: line-through; }
+  details summary { cursor: pointer; color: var(--muted); }
+  pre { white-space: pre-wrap; font-size: 12px; max-height: 320px; overflow: auto; background: #0b0f12;
+        padding: 8px; border-radius: 6px; }
+  .banner { background: #1c4a33; border: 1px solid var(--green); color: #fff; padding: 10px 14px;
+            border-radius: 8px; margin-bottom: 16px; display: none; }
+  .hidden { display: none; }
+</style>
+</head>
+<body>
+<header>
+  <h1>BAD BRAD <span>TOWER</span></h1>
+  <div class="sub">Text trainer (dev page) — voice and push-to-talk come in Phase 2</div>
+</header>
+
+<main>
+  <section>
+    <div id="setup" class="panel">
+      <h2>New flight</h2>
+      <div class="row">
+        <label>Level <select id="level"></select></label>
+        <label>Aircraft
+          <select id="actype">
+            <option>Cessna</option><option>Skyhawk</option><option>Piper</option>
+            <option>Cherokee</option><option>Cirrus</option><option>Diamond</option>
+            <option>Beechcraft</option>
+          </select>
+        </label>
+        <label>Tail <input id="tail" value="N12345" size="8"></label>
+        <label>Mode
+          <select id="mode"><option value="student">Student</option>
+                            <option value="checkride">Checkride</option></select>
+        </label>
+        <button class="primary" id="start">Start flight</button>
+      </div>
+      <p id="levelSummary" class="sub" style="color:var(--muted);margin:10px 0 0"></p>
+    </div>
+
+    <div class="banner" id="complete">🎉 Level complete! Nice work, pilot.</div>
+
+    <div class="panel">
+      <h2>COM1</h2>
+      <div class="radio">
+        <div class="freqbox active">
+          <div class="tag">ACTIVE</div>
+          <div class="val" id="active">---.--</div>
+          <div class="who" id="activeWho"></div>
+        </div>
+        <button id="flip" title="Swap active and standby">⇄</button>
+        <div class="freqbox standby">
+          <div class="tag">STANDBY</div>
+          <input id="standby" value="" inputmode="decimal">
+          <div class="who" id="standbyWho"></div>
+        </div>
+        <div class="chips" id="chips">
+          <div class="tag" style="font-size:11px;color:var(--muted)">SET STANDBY</div>
+          <button data-f="atis">ATIS</button> <button data-f="ground">GND</button>
+          <button data-f="tower">TWR</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h2>Radio transcript</h2>
+      <div id="log"></div>
+      <div class="compose">
+        <input id="say" placeholder="Type what you'd say on the radio, then press Enter" disabled>
+        <button class="primary" id="send" disabled>Transmit</button>
+      </div>
+    </div>
+  </section>
+
+  <aside>
+    <div class="panel" id="position">
+      <h2>Position</h2>
+      <div class="phase" id="phase">—</div>
+      <div class="where" id="where">Start a flight to begin.</div>
+      <button id="next" disabled>NEXT ▸</button>
+      <div id="nextMsg" class="sub" style="margin-top:8px;color:var(--muted)"></div>
+    </div>
+
+    <div class="panel" id="instructor">
+      <h2>Instructor</h2>
+      <div id="instr">Your instructor's notes show up here after each call.</div>
+      <div class="score" id="score"></div>
+    </div>
+
+    <div class="panel" id="atisPanel">
+      <h2>ATIS 127.65</h2>
+      <div class="row"><button id="listen">Listen to ATIS</button>
+        <span class="sub" style="color:var(--muted)">(tune 127.65 as ACTIVE first)</span></div>
+      <p id="atisText" class="hidden"></p>
+    </div>
+
+    <div class="panel">
+      <h2>Goals</h2>
+      <ol class="goals" id="goals"></ol>
+    </div>
+
+    <div class="panel">
+      <details><summary>Debug: state + raw response</summary>
+        <pre id="raw"></pre>
+      </details>
+    </div>
+  </aside>
+</main>
+
+<script type="module">
+const $ = (id) => document.getElementById(id);
+let state = null, freqs = null, busy = false;
+
+async function api(path, opts = {}) {
+  const res = await fetch(path, opts);
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.detail || res.statusText);
+  return data;
+}
+
+function facilityName(f) {
+  if (!freqs) return "";
+  const n = Number(f).toString();
+  return { [freqs.atis]: "ATIS", [freqs.ground]: "Bad Brad Ground", [freqs.tower]: "Bad Brad Tower" }[n] || "—";
+}
+
+function addMsg(kind, meta, text, extra = "") {
+  const div = document.createElement("div");
+  div.className = "msg " + kind;
+  div.innerHTML = (meta ? `<div class="meta">${meta}</div>` : "") + `<div></div>` + extra;
+  div.children[meta ? 1 : 0].textContent = text;
+  $("log").appendChild(div);
+  $("log").scrollTop = $("log").scrollHeight;
+}
+
+function render() {
+  if (!state) return;
+  $("active").textContent = state.radio.active_freq;
+  $("standby").value = state.radio.standby_freq;
+  $("activeWho").textContent = facilityName(state.radio.active_freq);
+  $("standbyWho").textContent = facilityName(state.radio.standby_freq);
+  $("phase").textContent = state.phase.replaceAll("_", " ");
+  $("where").textContent = state.position_text;
+  const s = state.score;
+  $("score").innerHTML = `<span>Phraseology <b>${s.phraseology}</b></span>
+    <span>Readback <b>${s.readback}</b></span><span>Awareness <b>${s.situational}</b></span>`;
+  $("chips").classList.toggle("hidden", state.mode === "checkride");
+  $("complete").style.display = state.complete ? "block" : "none";
+  $("atisText").textContent = state.atis.display;
+}
+
+function showInstructor(ins) {
+  if (!ins) return;
+  const li = (arr) => arr.map((t) => `<li>${esc(t)}</li>`).join("");
+  let html = `<div class="summary">${esc(ins.summary)}</div>`;
+  if (ins.went_well?.length) html += `<ul class="good">${li(ins.went_well)}</ul>`;
+  if (ins.fix?.length) html += `<ul class="fix">${li(ins.fix)}</ul>`;
+  if (ins.example_call) html += `<div class="example">${esc(ins.example_call)}</div>`;
+  if (ins.next_hint && state.mode === "student") html += `<div class="hint">Next: ${esc(ins.next_hint)}</div>`;
+  $("instr").innerHTML = html;
+}
+const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+async function syncRadio() {
+  const r = await api("/api/radio", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ session_id: state.session_id, active_freq: state.radio.active_freq,
+                           standby_freq: state.radio.standby_freq }),
+  });
+  state = r.state; render();
+}
+
+$("flip").onclick = () => {
+  if (!state) return;
+  const s = $("standby").value.trim();
+  state.radio.standby_freq = state.radio.active_freq;
+  state.radio.active_freq = s;
+  $("atisText").classList.add("hidden");
+  syncRadio();
+};
+$("standby").onchange = () => { if (state) { state.radio.standby_freq = $("standby").value.trim(); syncRadio(); } };
+document.querySelectorAll("#chips button").forEach((b) => b.onclick = () => {
+  if (!state) return;
+  state.radio.standby_freq = freqs[b.dataset.f];
+  syncRadio();
+});
+
+$("listen").onclick = () => {
+  if (!state) return;
+  if (facilityName(state.radio.active_freq) !== "ATIS") {
+    $("atisText").classList.remove("hidden");
+    $("atisText").textContent = "Static... (your ACTIVE frequency isn't the ATIS. Set 127.65 and flip it to ACTIVE.)";
+    return;
+  }
+  $("atisText").textContent = state.atis.display;
+  $("atisText").classList.toggle("hidden");
+};
+
+async function transmit() {
+  const text = $("say").value.trim();
+  if (!state || busy || !text) return;
+  busy = true; $("send").disabled = true; $("send").textContent = "…";
+  addMsg("pilot", `${state.callsign_display} → ${state.radio.active_freq}`, text);
+  $("say").value = "";
+  try {
+    const form = new FormData();
+    form.append("session_id", state.session_id);
+    form.append("active_freq", state.radio.active_freq);
+    form.append("text", text);
+    const r = await api("/api/transmit", { method: "POST", body: form });
+    state = r.state;
+    if (r.respond) {
+      addMsg("ctl", `${r.facility.toUpperCase()} · ${r.latency_ms.total} ms`, r.display_text,
+             `<div class="spoken">🔊 ${esc(r.spoken_text)}</div>`);
+    } else {
+      addMsg("silent", "", "(no reply)");
+    }
+    showInstructor(r.instructor);
+    $("raw").textContent = JSON.stringify(r, null, 2);
+    render();
+  } catch (e) {
+    addMsg("sys", "", "Error: " + e.message);
+  } finally {
+    busy = false; $("send").disabled = false; $("send").textContent = "Transmit"; $("say").focus();
+  }
+}
+$("send").onclick = transmit;
+$("say").addEventListener("keydown", (e) => { if (e.key === "Enter") transmit(); });
+
+$("next").onclick = async () => {
+  const r = await api("/api/next", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ session_id: state.session_id }),
+  });
+  state = r.state;
+  $("nextMsg").textContent = r.message;
+  if (r.moved) addMsg("sys", "", r.message);
+  render();
+};
+
+$("start").onclick = async () => {
+  try {
+    const r = await api("/api/session", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ level_id: $("level").value, aircraft_type: $("actype").value,
+                             tail_number: $("tail").value, mode: $("mode").value }),
+    });
+    state = r.state; freqs = r.frequencies;
+    $("log").innerHTML = ""; $("nextMsg").textContent = "";
+    $("instr").textContent = "Your instructor's notes show up here after each call.";
+    $("goals").innerHTML = r.level.goals.map((g) => `<li>${esc(g)}</li>`).join("");
+    $("say").disabled = $("send").disabled = $("next").disabled = false;
+    addMsg("sys", "", `You are ${state.callsign_full}. ${r.level.summary}`);
+    $("atisText").classList.add("hidden");
+    render();
+    $("say").focus();
+  } catch (e) { alert(e.message); }
+};
+
+const levels = await api("/api/levels");
+$("level").innerHTML = levels.map((l) => `<option value="${l.id}">Level ${l.number}: ${esc(l.title)}</option>`).join("");
+$("levelSummary").textContent = levels[0]?.summary || "";
+</script>
+</body>
+</html>

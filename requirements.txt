@@ -1,0 +1,10 @@
+# Phase 1 — text-only controller brain
+anthropic==2.17.0
+fastapi==0.165.2
+uvicorn[standard]==0.55.0
+pydantic==2.14.4
+pydantic-settings==2.16.4
+python-multipart==0.0.34
+itsdangerous==2.2.0
+pytest==9.2.0
+# Phase 2 (voice) will add: openai==3.65.0, piper-tts==1.9.0
