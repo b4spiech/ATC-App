@@ -6,6 +6,7 @@ controller does when something doesn't make sense).
 """
 import json
 import logging
+import re
 import time
 
 import anthropic
@@ -68,9 +69,67 @@ def _say_again(state: SessionState, level: Level, facility: str, known_caller: b
             "readback_eval": None}
 
 
-def validate(resp: ControllerResponse, state: SessionState, facility: str) -> None:
+_WORD_DIGIT = {w: d for d, w in say.DIGIT_WORDS.items()} | {"nine": "9"}
+_RWY_SPOKEN = re.compile(r"\brunways?\s+((?:(?:zero|one|two|three|four|five|six|seven|eight|"
+                         r"niner|nine)\b\s*){1,2})", re.I)
+_RWY_DISPLAY = re.compile(r"\brunways?\s+(\d{1,2})\b", re.I)
+
+
+def runways_named(text: str) -> set[str]:
+    """Runway numbers in a transmission: 'runway two seven' / 'Runway 27' -> {'27'}."""
+    found = {m.group(1).lstrip("0") for m in _RWY_DISPLAY.finditer(text)}
+    for m in _RWY_SPOKEN.finditer(text):
+        found.add("".join(_WORD_DIGIT[w.lower()] for w in m.group(1).split()).lstrip("0"))
+    return found
+
+
+def _has_phrase(text: str, phrase: str) -> bool:
+    from app.call_checks import _has
+    return _has(text, phrase)
+
+
+def usable_runways(state: SessionState, level: Level) -> set[str]:
+    """The only runways the controller may name: the active one, and any the route crosses."""
+    active = state.atis.active_runway
+    crossed = [end for r in level.route_crossings.get(active, []) for end in r.split("/")]
+    return {active, *crossed}
+
+
+def validate(resp: ControllerResponse, state: SessionState, facility: str,
+             level: Level | None = None) -> None:
     """Raise PatchRejected with a reason the model can fix."""
     patch = resp.state_patch
+    if level is not None:
+        # The radio, the map and NEXT must all agree on the runway: the ATIS one.
+        active = state.atis.active_runway
+        allowed = usable_runways(state, level)
+        named = runways_named(resp.spoken_text) | runways_named(resp.display_text)
+        c = patch.new_clearance
+        if c and c.runway and c.type in ("taxi", "takeoff", "line_up_and_wait") \
+                and c.runway.lstrip("0") != active:
+            named.add(c.runway.lstrip("0"))
+        # Pilot didn't say the current ATIS letter: the taxi clearance must give the wind and
+        # altimeter (AIM 4-3-14), or they'd take off on a wrong altimeter setting.
+        pilot_text = state.history[-1].text if state.history else ""
+        c = patch.new_clearance
+        if (facility == "ground" and c and c.type == "taxi"
+                and not _has_phrase(pilot_text, f"information {state.atis.letter}")):
+            low = resp.spoken_text.lower()
+            if "wind" not in low or "altimeter" not in low:
+                raise PatchRejected(
+                    "The pilot did not report the current ATIS letter, so the taxi clearance "
+                    "must include the wind and altimeter: \"..., runway "
+                    f"{say.digits(active)}, {say.wind(state.atis.wind_dir, state.atis.wind_kt, state.atis.gust_kt)}, "
+                    f"altimeter {say.altimeter(state.atis.altimeter)}, taxi via Alpha.\"")
+        bad = sorted(named - allowed)
+        if bad:
+            raise PatchRejected(
+                f"You named runway {', '.join(bad)}, but the active runway is {active} "
+                f"(ATIS). Use only runway {active}"
+                + (f" (and the crossing runway {', '.join(sorted(allowed - {active}))})"
+                   if allowed - {active} else "")
+                + ". If the pilot asked for another runway, don't name it: say \"unable\" "
+                f"and assign runway {active}.")
     if patch.phase is not None:
         try:
             new = Phase(patch.phase)
@@ -247,7 +306,7 @@ def _run_model(state: SessionState, level: Level, facility: str, freq: str, text
         resp.facility = facility  # you can only be answered by whoever owns this frequency
         resp.spoken_text = say.sanitize_spoken(resp.spoken_text)
         try:
-            validate(resp, state, facility)
+            validate(resp, state, facility, level)
         except PatchRejected as e:
             state.rejected_patches += 1
             log.warning("patch rejected (attempt %d): %s", attempt + 1, e)

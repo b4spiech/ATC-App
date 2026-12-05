@@ -494,7 +494,7 @@ async function postJSON(path, body) {
 }
 
 // Send one radio call: typed text, or recorded audio from push-to-talk.
-async function transmit({ text = "", audio = null, mime = "" } = {}) {
+async function transmit({ text = "", audio = null, mime = "", spoken = false } = {}) {
   if (!state || busy || talking) return;
   if (!audio && !text.trim()) return;
   unlockAudio();
@@ -509,6 +509,7 @@ async function transmit({ text = "", audio = null, mime = "" } = {}) {
     form.append("text", text.trim());
     form.append("speech_rate", rate());
     form.append("want_audio", $("voiceMode").value === "radio");
+    form.append("source", spoken || audio ? "speech" : "typed");
     if (audio) form.append("audio", audio, mime.includes("wav") ? "ptt.wav" : mime.includes("mp4") ? "ptt.mp4" : mime.includes("ogg") ? "ptt.ogg" : "ptt.webm");
     const r = await api("/api/transmit", { method: "POST", body: form });
     if (pending) pending.querySelector(".meta + div").textContent = r.pilot_transcript || "(nothing heard)";
@@ -569,7 +570,7 @@ const ptt = createPTT({
   onReady: () => { micClick(); $("micStatus").textContent = "🔴 Transmitting… let go when you're done."; },
   onStop: () => { $("txLight").classList.remove("on"); micClick(); micHelp(); },
   onAudio: (blob, mime) => transmit({ audio: blob, mime }),
-  onText: (text) => text ? transmit({ text }) : addMsg("sys", "", "Didn't catch anything — hold the button a little longer while you talk."),
+  onText: (text) => text ? transmit({ text, spoken: true }) : addMsg("sys", "", "Didn't catch anything — hold the button a little longer while you talk."),
   onError: (msg) => addMsg("sys", "", msg),
 });
 

@@ -121,3 +121,12 @@ def test_tower_sends_taxi_request_to_ground():
                    "request taxi, with information Alpha")
     assert "ground" in r["spoken_text"].lower()
     assert s.phase == Phase.PARKED
+
+
+def test_ground_always_assigns_the_atis_runway():
+    s = new_state()   # ATIS says Runway 27
+    r = tx(s, GND, "Bad Brad Ground, Cessna One Two Three Four Five, at Bad Brad Aviation, "
+                   "VFR departure to the east, request runway niner, with information Alpha")
+    spoken = r["spoken_text"].lower()
+    assert "runway two seven" in spoken and "niner" not in spoken
+    assert s.atis.active_runway == "27"

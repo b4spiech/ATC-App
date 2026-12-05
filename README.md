@@ -234,6 +234,23 @@ At the end of the lesson you get a score sheet and a written debrief.
 Level 1 rubric: ATIS 5 · first call to Ground 25 · taxi readback 20 · altimeter 10 ·
 transponder 10 · call to Tower 20 · takeoff readback 10.
 
+### One runway at a time
+
+The controller may only name the runway the ATIS says is in use (plus a runway your taxi
+route crosses, for hold short and crossing). The server checks every reply; one that names
+another runway is sent back to the AI to fix. So the radio, the map and NEXT always agree.
+If you ask for a different runway, Ground says *"unable, runway two seven in use"* and gives
+you the active one. If you leave out the ATIS letter, the server also makes sure Ground's
+taxi clearance includes the wind and altimeter.
+
+### Fixing "Cessna" in speech-to-text
+
+Speech recognizers don't know aviation words, so "Cessna" comes out as "Tesla", "Sesna",
+"Siena", "Jessner"... [`app/stt/fixups.py`](app/stt/fixups.py) repairs a word that sounds
+like your aircraft type when it sits right before your call sign's numbers (and "bad bread
+ground" → "Bad Brad Ground"). Words like "runway" or "information" are never changed, and
+typed calls are left exactly as typed.
+
 ### Random ATIS letters
 
 Each flight starts on a random ATIS letter (real ATIS can be on any letter), so you have to
@@ -354,7 +371,7 @@ docs. A few things in the original plan wouldn't have worked, so we changed them
 ## Testing
 
 ```bash
-.venv/bin/python -m pytest -q                # all 50 tests (39 without the AI)
+.venv/bin/python -m pytest -q                # all 70 tests (58 without the AI)
 .venv/bin/python -m pytest -q -m golden -s   # only the real-AI tests, printing each exchange
 ```
 

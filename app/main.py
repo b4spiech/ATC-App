@@ -22,6 +22,7 @@ from app.grading import compute_grade, write_debrief
 from app.levels import CHECKLIST_LABELS, LEVELS
 from app.state import Instruments, Phase, Radio, SessionState
 from app.stt.openai_stt import get_stt
+from app.stt.fixups import fix_transcript
 from app.stt.vocab import stt_prompt
 from app.tts.piper_tts import get_tts, start_tts
 
@@ -157,7 +158,7 @@ def read_session(session_id: str):
 @app.post("/api/transmit")
 def transmit(session_id: str = Form(...), active_freq: str = Form(...), text: str = Form(""),
              speech_rate: float = Form(1.1), want_audio: bool = Form(True),
-             audio: UploadFile | None = File(None)):
+             source: str = Form("typed"), audio: UploadFile | None = File(None)):
     """A radio call: typed `text`, or recorded `audio` (push-to-talk) turned into text."""
     state = get_session(session_id)
     rate_limit(session_id)
@@ -181,6 +182,9 @@ def transmit(session_id: str = Form(...), active_freq: str = Form(...), text: st
             raise HTTPException(502, "Couldn't turn your speech into text. Try again or type it.")
         stt_ms = round((time.perf_counter() - t0) * 1000)
         del data
+    if audio is not None or source == "speech":
+        # Speech-to-text often mangles "Cessna" and "Bad Brad"; typed text is left alone.
+        text = fix_transcript(text, state.aircraft_type, level.airport.ground_name.rsplit(" ", 1)[0])
     if len(text) > settings.max_text_chars:
         raise HTTPException(400, f"Transmission too long (max {settings.max_text_chars} characters).")
     with LOCKS[session_id]:
