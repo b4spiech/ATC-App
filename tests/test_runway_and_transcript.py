@@ -129,3 +129,40 @@ def test_holds_short_counts_for_the_grade():
                              "Runway 27, taxi via Alpha, holds short of runway 18, Cessna 12345",
                              "taxi_readback", s, LEVEL_2)
     assert missing == []
+
+
+@pytest.mark.parametrize("heard, fixed", [
+    ("runway 27 taxi via Alpha hold short runway 18 Cessna 12345",
+     "runway 27 taxi via Alpha hold short runway 18 Cessna 12345"),
+    ("hold short runway 18 Tesla 12345", "hold short runway 18 Cessna 12345"),
+    ("hold short runway eighteen Cessna 345", "hold short runway 18 Cessna 345"),
+    ("runway twenty seven taxi via Alpha", "runway 27 taxi via Alpha"),
+    ("hold short runway 1 8 Cessna 345", "hold short runway 1 8 Cessna 345"),
+])
+def test_runway_numbers_are_never_lost(heard, fixed):
+    assert fix_transcript(heard, "Cessna") == fixed
+
+
+def test_a_repair_that_would_drop_a_number_is_refused(monkeypatch):
+    import app.stt.fixups as fx
+    # Pretend a bad rule eats numbers: the original text must come back untouched.
+    monkeypatch.setattr(fx, "HOLD_SHORT_HEARD", __import__("re").compile(r"runway \d+"))
+    assert fx.fix_transcript("hold short runway 18 Cessna 345", "Cessna") == \
+        "hold short runway 18 Cessna 345"
+
+
+def test_eighteen_counts_as_one_eight_for_the_grade():
+    from app.call_checks import fix_grading
+    from app.levels import LEVEL_2
+    s = session("level-2")
+    missing, _ = fix_grading(["hold short instruction"], [], [],
+                             "taxi via Alpha, hold short runway eighteen, Cessna 345",
+                             "taxi_readback", s, LEVEL_2)
+    assert missing == []
+
+
+def test_cleaned_up_call_may_not_drop_numbers():
+    from app.controller.engine import _understood
+    heard = "hold short one eight Cessna one two three four five"
+    assert _understood(heard, "Hold short, Cessna 12345") == heard
+    assert _understood(heard, "Hold short 18, Cessna 12345") == "Hold short 18, Cessna 12345"

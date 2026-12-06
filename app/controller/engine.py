@@ -14,6 +14,7 @@ import anthropic
 from app import phraseology as say
 from app.airport import normalize_freq
 from app.call_checks import fix_grading
+from app.stt.fixups import _numbers
 from app.config import get_settings
 from app.controller.prompt import system_prompt, turn_context
 from app.controller.schema import ControllerResponse
@@ -225,6 +226,8 @@ def _understood(heard: str, understood: str) -> str:
     if not u or len(u) > len(heard) * 1.5 + 30:
         return heard
     if runways_named(heard) and runways_named(u) != runways_named(heard):
+        return heard
+    if len(_numbers(u)) < len(_numbers(heard)):       # it dropped a number: keep what was heard
         return heard
     return u
 

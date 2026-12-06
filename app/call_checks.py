@@ -22,6 +22,9 @@ def normalize(text: str) -> str:
     t = re.sub(r"\bnine\b", "niner", t)
     t = re.sub(r"\bnovember\b", "", t)
     t = HOLD_SHORT_HEARD.sub("hold short", t)    # "holds short", "hold shirt"... (speech-to-text)
+    t = re.sub(r"\beighteen\b", "one eight", t)
+    t = re.sub(r"\btwenty seven\b", "two seven", t)
+    t = re.sub(r"\bthirty six\b", "three six", t)
     return re.sub(r"\s+", " ", t).strip()
 
 

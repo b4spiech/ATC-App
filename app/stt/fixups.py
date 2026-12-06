@@ -33,6 +33,21 @@ KNOWN = {"cessna": {"jessner", "jessna", "sensor", "censor", "chester", "texture
                     "says", "sex", "cess", "cessna's", "cessnas", "seaside", "c"}}
 
 
+# "runway eighteen" -> "runway 18" (speech-to-text sometimes writes runway numbers as words).
+RUNWAY_NUMBERS = {"eighteen": "18", "twenty seven": "27", "twenty-seven": "27",
+                  "thirty six": "36", "thirty-six": "36", "nine": "9", "niner": "9"}
+RUNWAY_WORDS = re.compile(r"\b(runway)\s+(eighteen|twenty[ -]seven|thirty[ -]six|niner|nine)\b", re.I)
+_NUM_WORDS = {"zero": "0", "one": "1", "two": "2", "three": "3", "four": "4", "five": "5",
+              "six": "6", "seven": "7", "eight": "8", "nine": "9", "niner": "9"}
+
+
+def _numbers(text: str) -> str:
+    """Every digit in the text, in order, counting number words ("one eight" = "18")."""
+    t = RUNWAY_WORDS.sub(lambda m: " " + RUNWAY_NUMBERS[m.group(2).lower()] + " ", text)
+    words = re.findall(r"[a-z]+|\d", t.lower())
+    return "".join(w if w.isdigit() else _NUM_WORDS.get(w, "") for w in words)
+
+
 def _key(word: str) -> str:
     """A rough sound key: 'Cessna' and 'Sesna' come out the same."""
     w = re.sub(r"[^a-z]", "", word.lower())
@@ -94,6 +109,11 @@ def fix_transcript(text: str, aircraft_type: str, airport_short: str = "Bad Brad
         i += 1
     fixed = " ".join(out)
     fixed = HOLD_SHORT_HEARD.sub("hold short", fixed)
+    fixed = RUNWAY_WORDS.sub(lambda m: f"{m.group(1)} {RUNWAY_NUMBERS[m.group(2).lower()]}", fixed)
+    # Safety: a repair must never lose a number (runway, call sign, frequency...).
+    if _numbers(fixed) != _numbers(text):
+        log.warning("transcript fix dropped a number, kept the original: %r -> %r", text, fixed)
+        return text
     if fixed != text:
         log.info("transcript fixed: %r -> %r", text, fixed)
     return fixed
