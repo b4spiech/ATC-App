@@ -303,6 +303,18 @@ airplane holds short next to the active runway's number.
 sign, frequency) is refused and the original text is kept. The same rule applies to the
 controller's cleaned-up version below.
 
+### Radio check (any time, any level)
+
+Say *"Bad Brad Ground, Cessna One Two Three Four Five, radio check"* (or Tower) and the
+controller answers right away: *"Cessna One Two Three Four Five, Bad Brad Ground, loud and
+clear."* Use it to test your mic. The server answers these itself
+([`app/controller/radio_check.py`](app/controller/radio_check.py)), so the reply is instant,
+nothing else changes, and it doesn't count toward your grade. Replies are picked at random
+from what US controllers actually say: mostly "loud and clear" / "read you loud and clear"
+(the FAA has no numbered readability scale), sometimes "read you five" (the ICAO 1–5 scale).
+Forget your call sign and you get *"Station calling Bad Brad Ground, read you loud and clear.
+Say call sign."* On the ATIS frequency nobody answers, but there's no penalty.
+
 ### What you said vs. what the mic heard
 
 When you talk, the controller also returns your call as it understood it, with
@@ -433,7 +445,7 @@ docs. A few things in the original plan wouldn't have worked, so we changed them
 ## Testing
 
 ```bash
-.venv/bin/python -m pytest -q                # all 100 tests (83 without the AI)
+.venv/bin/python -m pytest -q                # all 118 tests (101 without the AI)
 .venv/bin/python -m pytest -q -m golden -s   # only the real-AI tests, printing each exchange
 ```
 

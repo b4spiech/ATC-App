@@ -15,7 +15,7 @@ def stt_prompt(state: SessionState, level: Level) -> tuple[str, list[str]]:
         state.callsign_full, abbrev, f"November {say.callsign_full('', state.tail_number).strip()}",
         a.ground_name, a.tower_name, a.name, f"information {state.atis.letter}",
         *runways, "Alpha", "Bravo", "Charlie", "niner", "wilco", "roger", "affirmative",
-        "negative", "unable", "hold short", "hold short of runway", "cross runway",
+        "negative", "unable", "radio check", "loud and clear", "hold short", "hold short of runway", "cross runway",
         "holding short", "request to cross", "now current", "closed traffic",
         "left closed traffic", "remain in the pattern", "midfield left downwind", "left base",
         "full stop", "cleared to land", "turn right at the end", "ground point niner", "line up and wait", "cleared for takeoff",

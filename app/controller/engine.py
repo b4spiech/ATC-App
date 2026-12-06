@@ -16,6 +16,7 @@ from app.airport import normalize_freq
 from app.call_checks import fix_grading
 from app.stt.fixups import _numbers
 from app.config import get_settings
+from app.controller import radio_check
 from app.controller.prompt import system_prompt, turn_context
 from app.controller.schema import ControllerResponse
 from app.levels import Level
@@ -293,7 +294,8 @@ def handle_transmission(state: SessionState, level: Level, freq: str, text: str,
     state.score.transmissions += 1
     state.log("pilot", text, facility=facility, freq=freq)
 
-    if facility in ("atis", None):
+    check = radio_check.is_radio_check(text)
+    if facility in ("atis", None) and not check:   # a radio check costs nothing anywhere
         state.deductions.append(Deduction(
             reason=f"Transmitted on {freq}, where no controller is listening", points=-3))
     if facility == "atis":
@@ -308,6 +310,8 @@ def handle_transmission(state: SessionState, level: Level, freq: str, text: str,
                            "you're on the wrong frequency.",
                            f"Ground is {level.airport.frequencies.ground}, "
                            f"Tower is {level.airport.frequencies.tower}.")
+    elif check:
+        result = radio_check.answer(state, level, facility, text)
     elif sum(ch.isalpha() for ch in text) < 3:
         state.deductions.append(Deduction(reason="Unreadable or empty transmission", points=-1))
         result = _say_again(state, level, facility, known_caller=False)
