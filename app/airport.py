@@ -260,3 +260,55 @@ LEVEL_2_AIRPORT = Airport(
         },
     },
 )
+
+
+# Level 3: the Level 1 airport, zoomed out to show the traffic pattern. Runway 27 uses left
+# traffic, so the pattern is SOUTH of the runway: takeoff west (upwind), left turn south
+# (crosswind), east along the downwind, left turn north (base), left turn west (final).
+LEVEL_3_AIRPORT = LEVEL_1_AIRPORT.model_copy(update={"diagram": {
+    "viewBox": [0, 0, 600, 380],
+    "runways": [
+        {"id": "9/27", "x1": 170, "y1": 150, "x2": 430, "y2": 150, "width": 14, "caption": ""},
+    ],
+    "runway_labels": [{"end": "9", "x": 186, "y": 175}, {"end": "27", "x": 414, "y": 175}],
+    "taxiways": [
+        {"points": [[180, 150], [180, 115], [420, 115], [420, 150]]},
+        {"points": [[300, 95], [300, 115]]},
+    ],
+    "taxiway_signs": [{"x": 240, "y": 106, "text": "A"}, {"x": 360, "y": 106, "text": "A"}],
+    "hold_shorts": [{"x": 180, "y": 134, "toward": "s"}, {"x": 420, "y": 134, "toward": "s"}],
+    "runups": [],
+    "ramp": {"x": 255, "y": 62, "w": 90, "h": 34, "label": "Bad Brad Aviation"},
+    "fbo_building": {"x": 275, "y": 40, "w": 50, "h": 18},
+    "mirror_x_for": [],
+    "route": [],
+    # The pattern drawn as a dashed line, with leg names. Pattern altitude 1,700 ft MSL.
+    "pattern": {
+        "points": [[430, 150], [100, 150], [70, 180], [70, 295], [100, 325], [500, 325],
+                   [530, 295], [530, 180], [500, 150], [430, 150]],
+        "labels": [{"x": 120, "y": 140, "text": "upwind"}, {"x": 40, "y": 240, "text": "crosswind"},
+                   {"x": 300, "y": 345, "text": "downwind"}, {"x": 562, "y": 240, "text": "base"},
+                   {"x": 485, "y": 140, "text": "final"}],
+        "marks": [{"x": 300, "y": 325, "text": "midfield"}],
+        "note": "Left traffic Runway 27 · pattern altitude 1,700 ft",
+    },
+    "poses": {
+        "HOLDING_SHORT": {"to": [420, 124, 180]},
+        "LINE_UP_AND_WAIT": {"path": [[420, 124, 180], [420, 150, 225], [416, 150, 270]], "secs": 2},
+        "CLEARED_FOR_TAKEOFF": {"path": [[420, 124, 180], [420, 150, 225], [416, 150, 270]], "secs": 2},
+        "DEPARTING": {"path": [[416, 150, 270], [220, 150, 270], [100, 150, 270]], "secs": 4,
+                      "climb": True, "scale": 1.4},
+        "CLOSED_TRAFFIC": {"path": [[100, 150, 270], [75, 170, 225], [70, 200, 180], [70, 290, 180]],
+                           "secs": 2.5, "scale": 1.4},
+        "DOWNWIND": {"path": [[70, 290, 180], [90, 320, 135], [110, 325, 90], [300, 325, 90]],
+                     "secs": 3, "scale": 1.4},
+        "BASE": {"path": [[300, 325, 90], [500, 325, 90], [528, 305, 45], [530, 290, 0],
+                          [530, 200, 0]], "secs": 3.5, "scale": 1.35},
+        "FINAL": {"path": [[530, 200, 0], [526, 170, 315], [505, 152, 270], [470, 150, 270]],
+                  "secs": 2.5, "scale": 1.2},
+        "LANDED_ROLLOUT": {"path": [[470, 150, 270], [425, 150, 270], [215, 150, 270]], "secs": 3.5,
+                           "ease": "out", "scale": 1},
+        "EXITED_RUNWAY": {"path": [[215, 150, 270], [192, 150, 270], [180, 140, 0], [180, 108, 0]],
+                          "secs": 2},
+    },
+}})

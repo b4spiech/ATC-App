@@ -54,7 +54,9 @@ class Instructor(Strict):
 
 
 CallType = Literal["ground_taxi_request", "taxi_readback", "crossing_request",
-                   "crossing_readback", "tower_departure_request", "takeoff_readback", "other"]
+                   "crossing_readback", "tower_departure_request", "takeoff_readback",
+                   "downwind_report", "base_report", "landing_readback", "exit_readback",
+                   "other"]
 
 
 class Grading(Strict):
@@ -65,6 +67,7 @@ class Grading(Strict):
 
 
 class ControllerResponse(Strict):
+    pilot_understood: str     # the pilot's call with speech-to-text errors fixed (see prompt)
     respond: bool
     facility: Literal["ground", "tower"]
     spoken_text: str

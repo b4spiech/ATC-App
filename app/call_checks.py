@@ -42,6 +42,12 @@ def check_element(element: str, text: str, call_type: str, state: SessionState,
         return _has(text, f"information {state.atis.letter}") or _has(text, state.atis.letter)
     if e == "runway":
         return _has(text, f"runway {say.digits(state.atis.active_runway)}")
+    if e.startswith("position (") and "downwind" in e:
+        return _has(text, "downwind")
+    if e.startswith("position (") and "base" in e:
+        return _has(text, "base")
+    if e == "cleared to land":
+        return _has(text, "cleared to land")
     crossing = _crossing_ends(state, level)
     if crossing and e.startswith("hold short"):
         return _has(text, "hold short") and any(_has(text, say.digits(x)) for x in crossing)

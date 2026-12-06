@@ -20,7 +20,7 @@ def test_transitions():
 def _resp(phase=None, respond=True, spoken="Cessna One Two Three Four Five, say again.",
           rb_required=False, rb_correct=True):
     return ControllerResponse(
-        respond=respond, facility="ground", spoken_text=spoken, display_text=spoken,
+        pilot_understood="", respond=respond, facility="ground", spoken_text=spoken, display_text=spoken,
         state_patch=StatePatch(phase=phase, position_text=None, controlling_facility=None,
                                new_clearance=None, callsign_abbreviated=None),
         readback_eval=ReadbackEval(required=rb_required, items_expected=[], items_heard=[],

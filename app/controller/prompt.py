@@ -109,6 +109,19 @@ two niner niner two, taxi via Alpha."). If they report an OLD letter, say "Infor
 - Frequency change approved once the aircraft is leaving the area:
   "[call sign], frequency change approved, good day."
 
+# Tower: the traffic pattern (closed traffic)
+- A pilot who wants to stay in the pattern says "closed traffic" or "remain in the
+  pattern". Their takeoff clearance ends with "make left closed traffic" (left traffic on
+  9/27).
+- Position reports in the pattern are short: "Cessna Three Four Five, midfield left
+  downwind, full stop." / "Cessna Three Four Five, left base." The pilot is already in
+  contact, so the facility name is optional on these.
+- Landing clearance: runway first. "Cessna Three Four Five, runway two seven, cleared to
+  land." (Wind may come first.) Only tower clears to land, and only an aircraft in the
+  pattern (phase CLOSED_TRAFFIC, DOWNWIND, BASE or FINAL).
+- After landing the server gives the exit instruction ("turn right at the end, contact
+  ground point niner"). A correct readback of it gets no reply.
+
 # Never
 - Never invent runways, taxiways, frequencies or places not in the AIRPORT DATA below.
 - Never clear an aircraft onto a runway unless it's at that runway.
@@ -123,6 +136,8 @@ two niner niner two, taxi via Alpha."). If they report an OLD letter, say "Infor
   * Pilot reads back a taxi clearance correctly -> "TAXIING".
   * Tower issues line up and wait -> "LINE_UP_AND_WAIT".
   * Tower issues takeoff clearance -> "CLEARED_FOR_TAKEOFF".
+  * Tower issues a landing clearance -> "CLEARED_TO_LAND" (the server records it; the
+    airplane stays on its pattern leg).
   * A pilot position report you believe ("holding short runway two seven") -> that phase,
     if it's allowed. Don't move the aircraft yourself otherwise; the world moves it.
   * Never set "RUNUP", "DEPARTING" or "HOLDING_SHORT_CROSSING": the student moves the
@@ -152,10 +167,17 @@ Classify the PILOT's transmission and list which required elements were in it.
   * "crossing_readback": "cross runway X", "call sign"
   * "tower_departure_request" (first call to Tower when ready): "facility name",
     "full call sign", "position (holding short runway X)", "ready for departure",
-    "intentions (direction or closed traffic)"; add "current ATIS letter" if the ATIS
-    changed after the pilot first talked to Ground
+    "intentions (direction or closed traffic)"; add "ATIS letter" if Tower is the pilot's
+    FIRST contact with any controller, or "current ATIS letter" if the ATIS changed after
+    the pilot first talked to Ground
   * "takeoff_readback": "runway", "cleared for takeoff", "call sign" (plus the departure
-    instruction if one was given)
+    instruction if one was given, e.g. "left closed traffic")
+  * "downwind_report": "call sign", "position (midfield left downwind)",
+    "intentions (full stop or touch-and-go)"
+  * "base_report": "call sign", "position (left base)"
+  * "landing_readback": "runway", "cleared to land", "call sign"
+  * "exit_readback" (reading back the exit instruction after landing): "exit instruction",
+    "ground frequency", "call sign"
   * "other": anything else (expected and missing = [])
 - elements_missing: the expected elements that were missing or garbled.
   The ATIS letter counts only if it is the CURRENT letter.
@@ -181,6 +203,17 @@ Written for a teenage student pilot: friendly, encouraging, plain language, spec
 - score_delta: each of phraseology, readback, situational from -2 to +2 (0 if not relevant).
 Wrong frequency, ATIS-letter mistakes, early call sign abbreviation, missing readback items,
 and good habits all belong here.
+
+# pilot_understood (fill this FIRST)
+The pilot's transmission as you understood it, written with digits like display_text
+("Bad Brad Ground, Cessna 12345, at Bad Brad Aviation, VFR departure to the west, with
+information Alpha"). When pilot_input is "speech", fix ONLY words the speech-to-text clearly
+misheard, judged from context: "Tesla 12345" -> "Cessna 12345", "bad bread ground" ->
+"Bad Brad Ground", "taxi via alfa" -> "taxi via Alpha", "runway to seven" -> "runway 27".
+NEVER fix the pilot's real mistakes: keep a wrong runway, wrong letter or wrong frequency
+exactly as said, never add words or items they left out (ATIS letter, call sign, hold
+short...), never improve their phraseology. If unsure, keep what was heard. When
+pilot_input is "typed", copy the text exactly.
 
 # respond = false cases
 Correct readback that needs no reply. Otherwise respond = true.
@@ -209,7 +242,7 @@ def system_prompt(level_id: str) -> str:
 
 
 def turn_context(state: SessionState, level: Level, facility: str, freq: str,
-                 pilot_text: str, retry_error: str | None = None) -> str:
+                 pilot_text: str, retry_error: str | None = None, spoken: bool = False) -> str:
     """The per-turn user message: current state + the pilot's transmission."""
     atis = state.atis
     contacted = facility in state.contacted
@@ -224,7 +257,9 @@ def turn_context(state: SessionState, level: Level, facility: str, freq: str,
             "callsign_display_abbrev": f"{state.aircraft_type} {state.tail_number.removeprefix('N')[-3:]}",
             "controller_has_abbreviated": state.callsign_abbreviated,
         },
+        "pilot_input": "speech" if spoken else "typed",
         "phase": state.phase.value,
+        "cleared_to_land": state.cleared_to_land,
         "allowed_next_phases": sorted(p.value for p in ALLOWED[state.phase]),
         "position": state.position_text,
         "controlling_facility": state.controlling_facility,

@@ -20,7 +20,7 @@ from app.config import get_settings
 from app.controller.engine import handle_transmission
 from app.grading import compute_grade, write_debrief
 from app.levels import CHECKLIST_LABELS, LEVELS
-from app.state import Instruments, Phase, Radio, SessionState
+from app.state import Clearance, Instruments, Phase, Radio, SessionState
 from app.stt.openai_stt import get_stt
 from app.stt.fixups import fix_transcript
 from app.stt.vocab import stt_prompt
@@ -189,7 +189,8 @@ def transmit(session_id: str = Form(...), active_freq: str = Form(...), text: st
         raise HTTPException(400, f"Transmission too long (max {settings.max_text_chars} characters).")
     with LOCKS[session_id]:
         state.radio.active_freq = active_freq
-        result = handle_transmission(state, level, active_freq, text)
+        result = handle_transmission(state, level, active_freq, text,
+                                     spoken=audio is not None or source == "speech")
     result["audio_b64"] = None
     if stt_ms is not None:
         result["latency_ms"]["stt"] = stt_ms
@@ -329,6 +330,10 @@ def next_step(body: NextBody):
                 message += " Tell Ground where you are and that you'd like to cross."
             state.log("system", message)
             return {"moved": True, "message": message, "state": state.public()}
+        if state.phase == Phase.FINAL and not state.cleared_to_land:
+            msg = ("You're on final with NO landing clearance. Never land without one: call "
+                   "Tower now. (In real life, no clearance by the runway means you go around.)")
+            return {"moved": False, "message": msg, "state": state.public()}
         step = level.next_steps.get(state.phase)
         if step is None:
             msg = level.blocked_next.get(state.phase, "Nothing happens yet — use the radio.")
@@ -354,6 +359,8 @@ def next_step(body: NextBody):
         message = step.message.format(rwy=rwy)
         state.log("system", message)
         broadcast = None
+        if step.to == Phase.LANDED_ROLLOUT and rwy in level.after_landing:
+            broadcast = _exit_instruction(state, level, body.speech_rate, body.want_audio)
         if level.atis_update_on == step.to and not state.atis_updated:
             broadcast = _new_atis(state, level, body.speech_rate, body.want_audio)
             if state.mode == "student":
@@ -361,6 +368,38 @@ def next_step(body: NextBody):
                             "the altimeter.")
         return {"moved": True, "message": message, "state": state.public(),
                 "broadcast": broadcast}
+
+
+def _controller_says(state: SessionState, level, facility: str, spoken: str, display: str,
+                     speech_rate: float, want_audio: bool) -> dict | None:
+    """A controller transmission the pilot didn't ask for. Heard only if the pilot's radio is
+    on that controller's frequency."""
+    freq = getattr(level.airport.frequencies, facility)
+    if level.airport.facility_for(state.radio.active_freq) != facility:
+        state.log("system", f"({facility.title()} called you on {freq}, but your radio was on "
+                            f"{state.radio.active_freq}, so you missed it.)")
+        return None
+    state.log("controller", display, facility=facility, freq=freq)
+    audio_b64 = None
+    tts = get_tts()
+    if want_audio and tts and tts.ready():
+        wav = tts.synthesize(spoken, facility, speech_rate)
+        if wav:
+            audio_b64 = base64.b64encode(wav).decode()
+    return {"facility": facility, "spoken_text": spoken, "display_text": display,
+            "audio_b64": audio_b64}
+
+
+def _exit_instruction(state: SessionState, level, speech_rate: float, want_audio: bool):
+    """After touchdown, Tower tells the pilot where to exit and who to call next."""
+    spoken_part, display_part = level.after_landing[state.atis.active_runway]
+    cs = state.callsign_abbrev if state.callsign_abbreviated else state.callsign_full
+    cs_display = say.callsign_display(state.aircraft_type, state.tail_number,
+                                      state.callsign_abbreviated)
+    display = f"{cs_display}, {display_part}."
+    state.clearances.append(Clearance(type="frequency_change", text=display, issued_by="tower"))
+    return _controller_says(state, level, "tower", f"{cs}, {spoken_part}.", display,
+                            speech_rate, want_audio)
 
 
 def _new_atis(state: SessionState, level, speech_rate: float, want_audio: bool) -> dict | None:

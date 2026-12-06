@@ -130,3 +130,16 @@ def test_ground_always_assigns_the_atis_runway():
     spoken = r["spoken_text"].lower()
     assert "runway two seven" in spoken and "niner" not in spoken
     assert s.atis.active_runway == "27"
+
+
+def test_spoken_call_is_cleaned_up_but_real_mistakes_stay():
+    s = new_state()
+    heard = "bad bread ground tesla one two three four five at bad brad aviation VFR departure to the west"
+    r = handle_transmission(s, LEVEL_1, GND, heard, spoken=True)
+    print("\nHEARD:", heard, "\nUNDERSTOOD:", r["pilot_transcript"])
+    u = r["pilot_transcript"].lower()
+    assert "cessna" in u and "bad brad ground" in u and "tesla" not in u
+    assert "information" not in u                       # the ATIS letter was never said
+    assert r.get("heard_as") == heard and s.history[0].text == r["pilot_transcript"]
+    assert "ATIS letter" in s.call_scores["ground_taxi_request"].missing
+    assert "full call sign" not in s.call_scores["ground_taxi_request"].missing

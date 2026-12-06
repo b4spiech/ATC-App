@@ -100,7 +100,7 @@ def test_atis_changes_at_runup_and_altimeter_must_be_reset():
     r = next_(s)
     assert r["moved"] and s.phase == Phase.RUNUP
     assert s.atis.letter != old.letter and s.old_atis_letters == [old.letter]
-    assert 0.03 <= abs(s.atis.altimeter - old.altimeter) <= 0.08 + 1e-9
+    assert 0.03 - 1e-9 <= abs(s.atis.altimeter - old.altimeter) <= 0.08 + 1e-9
     assert s.atis.active_runway == old.active_runway
     b = r["broadcast"]
     assert b["facility"] == "ground" and f"information {s.atis.letter} now current" in b["spoken_text"]
@@ -149,7 +149,7 @@ def test_exact_checks_for_hold_short_and_crossing():
     assert missing == []
 
 
-def test_level_2_grade_and_passing_unlocks_nothing_further():
+def test_level_2_grade_and_passing_unlocks_level_3():
     s = new_session()
     s.atis_listened = True
     from app.state import CallScore
@@ -157,5 +157,5 @@ def test_level_2_grade_and_passing_unlocks_nothing_further():
         if item.kind == "call":
             s.call_scores[item.id] = CallScore(call_type=item.id, expected=["a"])
     g = compute_grade(s, LEVEL_2)
-    assert g["percent"] == 100 and g["next_level_id"] is None
+    assert g["percent"] == 100 and g["next_level_id"] == "level-3"
     assert compute_grade(s, LEVEL_1)["next_level_id"] == "level-2"

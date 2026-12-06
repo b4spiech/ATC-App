@@ -18,15 +18,16 @@ well, what to fix, and what a good pilot would have said.
 2. [Quick start](#quick-start-github-codespaces)
 3. [Flying Level 1](#flying-level-1-first-taxi-and-takeoff)
 4. [Flying Level 2](#flying-level-2-crossing-a-runway-and-a-new-atis)
-5. [How it works](#how-it-works)
-6. [The airport](#the-airport-level-1)
-7. [Radio rules the controller follows](#radio-rules-the-controller-follows)
-8. [Design decisions (and why)](#design-decisions-and-why)
-9. [Testing](#testing)
-10. [What we measured](#what-we-measured)
-11. [Settings](#settings-env)
-12. [Project layout](#project-layout)
-13. [Roadmap](#roadmap)
+5. [Flying Level 3](#flying-level-3-fly-the-pattern-and-land)
+6. [How it works](#how-it-works)
+7. [The airport](#the-airport-level-1)
+8. [Radio rules the controller follows](#radio-rules-the-controller-follows)
+9. [Design decisions (and why)](#design-decisions-and-why)
+10. [Testing](#testing)
+11. [What we measured](#what-we-measured)
+12. [Settings](#settings-env)
+13. [Project layout](#project-layout)
+14. [Roadmap](#roadmap)
 
 ---
 
@@ -38,6 +39,7 @@ well, what to fix, and what a good pilot would have said.
 | 2a | Airport map + controller speaks (Piper voices, radio sound effects) | ✅ Done |
 | 2b | Push-to-talk + speech-to-text, instruments, grading + debrief | ✅ Done |
 | L2 | Level 2: second runway, runway crossing, ATIS change | ✅ Done |
+| L3 | Level 3: traffic pattern, position reports, landing | ✅ Done |
 | 3 | Airport diagram, ATIS audio, more levels, student vs. checkride modes | Planned |
 | 4 | Simulated traffic, scoring debrief, Postgres, progress page | Planned |
 | 5 | Docker + Railway deploy, passcode gate, polish | Planned |
@@ -132,6 +134,35 @@ How the crossing works under the hood:
 Level 2 grade (100 points): ATIS 5, call to Ground 15, taxi readback with hold short 15,
 holding-short call 10, crossing readback 10, **new** altimeter 10, transponder 10,
 ready-for-departure call 15, takeoff readback 10.
+
+---
+
+## Flying Level 3: Fly the Pattern and Land
+
+Unlocks after Level 2. You start **holding short of Runway 27**, run-up done. Fly one lap
+of the **left traffic pattern** (south of the runway, 1,700 ft) and land. The map zooms out
+to show the whole pattern: upwind → crosswind → downwind → base → final.
+
+| Step | What to do | What you should hear |
+|---|---|---|
+| 1 | Listen to the ATIS. Set the altimeter and transponder (1200, ALT). Switch to Tower 118.7. | |
+| 2 | *"Bad Brad Tower, Cessna One Two Three Four Five, holding short runway two seven, ready for departure, request closed traffic, with information Alpha."* | *"…, runway two seven, cleared for takeoff, make left closed traffic, report midfield downwind."* |
+| 3 | Read back: *"Runway two seven, cleared for takeoff, left closed traffic, Cessna Three Four Five."* **NEXT** ×3 (upwind, crosswind, downwind). | |
+| 4 | Abeam midfield: *"Cessna Three Four Five, midfield left downwind, full stop."* | *"Cessna Three Four Five, report base."* |
+| 5 | **NEXT** (turn base): *"Cessna Three Four Five, left base."* | *"Cessna Three Four Five, runway two seven, cleared to land."* |
+| 6 | Read back: *"Cleared to land runway two seven, Cessna Three Four Five."* **NEXT** (final), **NEXT** (touchdown). | Tower: *"…, turn right at the end, contact ground point niner."* |
+| 7 | Read back: *"Right at the end, ground point niner, Cessna Three Four Five."* **NEXT**: clear of the runway. | Level 3 complete! |
+
+- **No landing clearance, no landing.** On final without one, NEXT stops and tells you to
+  call Tower (in real life you'd go around).
+- The landing clearance is kept as a flag (`cleared_to_land`), so the airplane stays on its
+  pattern leg; only NEXT flies it around. The AI can't move the airplane in the pattern.
+- After touchdown the **server** has Tower give the exit instruction (with voice), like the
+  ATIS announcement in Level 2. If your radio isn't on Tower, you miss it.
+
+Level 3 grade (100 points): ATIS 5, ready-for-departure call 15, takeoff readback 15,
+altimeter 10, transponder 10, downwind report 15, base report 10, landing readback 15,
+exit readback 5.
 
 ---
 
@@ -250,6 +281,16 @@ Speech recognizers don't know aviation words, so "Cessna" comes out as "Tesla", 
 like your aircraft type when it sits right before your call sign's numbers (and "bad bread
 ground" → "Bad Brad Ground"). Words like "runway" or "information" are never changed, and
 typed calls are left exactly as typed.
+
+### What you said vs. what the mic heard
+
+When you talk, the controller also returns your call as it understood it, with
+speech-to-text errors fixed from context ("bad bread ground tesla 12345" → "Bad Brad Ground,
+Cessna 12345"). The transcript shows that version, with *🎤 heard: …* underneath when it
+differs, and that version is what gets graded. It fixes only mishearings, never your real
+mistakes: a wrong runway or a missing ATIS letter stays as you said it, and the server
+refuses a cleaned-up version that changes a runway number or adds a lot of words. Typed
+calls are never changed.
 
 ### Random ATIS letters
 
@@ -371,7 +412,7 @@ docs. A few things in the original plan wouldn't have worked, so we changed them
 ## Testing
 
 ```bash
-.venv/bin/python -m pytest -q                # all 70 tests (58 without the AI)
+.venv/bin/python -m pytest -q                # all 83 tests (67 without the AI)
 .venv/bin/python -m pytest -q -m golden -s   # only the real-AI tests, printing each exchange
 ```
 
@@ -461,6 +502,9 @@ tests/
   test_level2.py        Runway crossing and ATIS update
   test_golden_level1.py Real-AI rule checks for Level 1
   test_golden_level2.py Real-AI rule checks for Level 2
+  test_level3.py        Pattern, landing clearance, exit instruction
+  test_golden_level3.py Real-AI rule checks for Level 3
+  test_runway_and_transcript.py  Runway guard, speech-to-text repair
 ```
 
 ### API routes
@@ -515,6 +559,7 @@ Add a `Level(...)` to [`app/levels.py`](app/levels.py) with its airport, start p
 position, starting frequencies, goals, `next_steps` (what NEXT does in each phase),
 `checklists`, and a `rubric` worth 100 points. Optional: `route_crossings` (runways the taxi
 route crosses), `atis_update_on` (phase when a new ATIS comes out), `atis_wind_dirs` (to force
-the active runway), and `controller_notes` (extra rules for the controller). Set `requires`
+the active runway), `controller_notes` (extra rules for the controller), and `after_landing`
+(Tower's exit instruction by runway). Set `requires`
 to the level that must be passed first, and give its airport a `diagram` for the map.
 Register it in `LEVELS`. Then add golden tests for the behavior that level teaches.

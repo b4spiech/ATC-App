@@ -72,7 +72,13 @@ AIRBORNE = {P.DEPARTING, P.CLOSED_TRAFFIC, P.OUTBOUND_LEAVING, P.INBOUND, P.PATT
 # Only the world (the NEXT button) moves the airplane into these; the controller can't.
 # (Leaving HOLDING_SHORT_CROSSING is also server-only: it happens when the pilot correctly
 # reads back a crossing clearance. See engine.apply.)
-WORLD_ONLY = {P.RUNUP, P.DEPARTING, P.HOLDING_SHORT_CROSSING}
+WORLD_ONLY = {P.RUNUP, P.DEPARTING, P.HOLDING_SHORT_CROSSING,
+              # Flying the pattern and landing: NEXT moves the airplane around it.
+              P.CLOSED_TRAFFIC, P.DOWNWIND, P.BASE, P.FINAL, P.LANDED_ROLLOUT, P.EXITED_RUNWAY}
+
+# The controller CAN set this one, but it's a clearance, not a place: the server records it
+# as `cleared_to_land` and leaves the airplane on its pattern leg.
+PATTERN_LEGS = {P.CLOSED_TRAFFIC, P.DOWNWIND, P.BASE, P.FINAL}
 
 
 def can_transition(old: Phase, new: Phase) -> bool:
@@ -153,6 +159,7 @@ class SessionState(BaseModel):
     crossing_runway: str | None = None     # runway we're holding short of, e.g. "18/36"
     crossings_done: list[str] = []         # runways crossed (or cleared to cross) so far
     atis_updated: bool = False             # has the mid-lesson ATIS update happened?
+    cleared_to_land: bool = False
     old_atis_letters: list[str] = []
     history: list[Transmission] = []       # last 20, sent to the AI each turn
     transcript: list[Transmission] = []    # whole flight, for the debrief

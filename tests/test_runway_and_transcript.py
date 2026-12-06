@@ -88,7 +88,7 @@ def test_spoken_calls_are_fixed_typed_calls_are_not(monkeypatch):
     import app.main as main
     seen = []
     monkeypatch.setattr(main, "handle_transmission",
-                        lambda state, level, freq, text: seen.append(text) or {"latency_ms": {}})
+                        lambda state, level, freq, text, spoken=False: seen.append(text) or {"latency_ms": {}})
     s = session()
     base = {"session_id": s.session_id, "active_freq": "121.9", "want_audio": "false",
             "text": "Bad Brad Ground, Tesla 12345, request taxi"}
@@ -96,3 +96,14 @@ def test_spoken_calls_are_fixed_typed_calls_are_not(monkeypatch):
     client.post("/api/transmit", data=base)
     assert seen == ["Bad Brad Ground, Cessna 12345, request taxi",
                     "Bad Brad Ground, Tesla 12345, request taxi"]
+
+
+def test_understood_text_guard():
+    from app.controller.engine import _understood
+    assert _understood("bad bread ground tesla 12345 taxi via alfa",
+                       "Bad Brad Ground, Cessna 12345, taxi via Alpha") == \
+        "Bad Brad Ground, Cessna 12345, taxi via Alpha"
+    # Never let it change the runway the pilot said, or pad the call.
+    assert _understood("runway 9 taxi via alpha", "Runway 27, taxi via Alpha") == "runway 9 taxi via alpha"
+    assert _understood("cessna 345", "Cessna 345 " + "with information Alpha " * 5) == "cessna 345"
+    assert _understood("cessna 345", "") == "cessna 345"

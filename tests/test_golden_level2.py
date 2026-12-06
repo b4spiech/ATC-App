@@ -87,4 +87,5 @@ def test_tower_corrects_old_atis_letter():
                    "seven, ready for departure, departing to the west, with information Alpha")
     spoken = r["spoken_text"].lower()
     assert "information bravo" in spoken and "current" in spoken
-    assert "current ATIS letter" in s.call_scores["tower_departure_request"].missing
+    missing = s.call_scores["tower_departure_request"].missing
+    assert {"current ATIS letter", "ATIS letter"} & set(missing)   # both check the CURRENT letter

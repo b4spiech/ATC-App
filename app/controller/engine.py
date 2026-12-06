@@ -18,7 +18,7 @@ from app.config import get_settings
 from app.controller.prompt import system_prompt, turn_context
 from app.controller.schema import ControllerResponse
 from app.levels import Level
-from app.state import (WORLD_ONLY, CallScore, Clearance, Deduction, Phase, SessionState,
+from app.state import (PATTERN_LEGS, WORLD_ONLY, CallScore, Clearance, Deduction, Phase, SessionState,
                        can_transition)
 
 log = logging.getLogger("atc.engine")
@@ -141,6 +141,8 @@ def validate(resp: ControllerResponse, state: SessionState, facility: str,
                 f"Allowed from {state.phase.value}: stay, or one of the allowed_next_phases.")
         if new == Phase.CLEARED_FOR_TAKEOFF and facility != "tower":
             raise PatchRejected("Only tower can clear an aircraft for takeoff.")
+        if new == Phase.CLEARED_TO_LAND and facility != "tower":
+            raise PatchRejected("Only tower can clear an aircraft to land.")
     if resp.respond and not resp.spoken_text.strip():
         raise PatchRejected("respond is true but spoken_text is empty.")
     rb = resp.readback_eval
@@ -151,14 +153,18 @@ def validate(resp: ControllerResponse, state: SessionState, facility: str,
 
 def apply(resp: ControllerResponse, state: SessionState, facility: str, level: Level) -> None:
     patch = resp.state_patch
-    if patch.phase and Phase(patch.phase) not in WORLD_ONLY \
+    c = patch.new_clearance
+    if patch.phase == Phase.CLEARED_TO_LAND.value or (
+            c and c.type == "landing" and state.phase in PATTERN_LEGS):
+        state.cleared_to_land = True          # a clearance; the airplane stays on its leg
+    elif patch.phase and Phase(patch.phase) not in WORLD_ONLY \
             and state.phase != Phase.HOLDING_SHORT_CROSSING:   # only a crossing readback frees it
         state.phase = Phase(patch.phase)
     if patch.position_text:
         state.position_text = patch.position_text
     if patch.controlling_facility:
         state.controlling_facility = patch.controlling_facility
-    if patch.callsign_abbreviated:
+    if patch.callsign_abbreviated or _used_abbreviation(resp, state):
         state.callsign_abbreviated = True
 
     rb = resp.readback_eval
@@ -201,6 +207,28 @@ def apply(resp: ControllerResponse, state: SessionState, facility: str, level: L
     state.score.situational += clamp(d.situational)
 
 
+def _used_abbreviation(resp: ControllerResponse, state: SessionState) -> bool:
+    """The controller said the short call sign ("Cessna 345") even if it didn't flag it."""
+    tail = state.tail_number.removeprefix("N")
+    if len(tail) <= 3 or not resp.respond:
+        return False
+    short = f"{state.aircraft_type} {tail[-3:]}".lower()
+    full = f"{state.aircraft_type} {tail}".lower()
+    text = resp.display_text.lower()
+    return short in text.replace(full, "")
+
+
+def _understood(heard: str, understood: str) -> str:
+    """Use the AI's cleaned-up version of a spoken call, unless it looks like it changed
+    what the pilot actually said (a different runway, or a lot more words)."""
+    u = understood.strip()
+    if not u or len(u) > len(heard) * 1.5 + 30:
+        return heard
+    if runways_named(heard) and runways_named(u) != runways_named(heard):
+        return heard
+    return u
+
+
 def is_crossing(c: Clearance) -> bool:
     return c.type == "crossing" or " cross runway" in f" {c.text.lower()}"
 
@@ -221,7 +249,8 @@ def _crossed(state: SessionState, level: Level, c: Clearance) -> None:
 
 
 def ask_model(state: SessionState, level: Level, facility: str, freq: str, text: str,
-              retry_error: str | None = None) -> tuple[ControllerResponse | None, dict]:
+              retry_error: str | None = None,
+              spoken: bool = False) -> tuple[ControllerResponse | None, dict]:
     s = get_settings()
     t0 = time.perf_counter()
     response = client().messages.parse(
@@ -230,7 +259,8 @@ def ask_model(state: SessionState, level: Level, facility: str, freq: str, text:
         system=[{"type": "text", "text": system_prompt(level.id),
                  "cache_control": {"type": "ephemeral"}}],
         messages=[{"role": "user",
-                   "content": turn_context(state, level, facility, freq, text, retry_error)}],
+                   "content": turn_context(state, level, facility, freq, text, retry_error,
+                                          spoken)}],
         output_config={"effort": s.anthropic_effort},
         output_format=ControllerResponse,
         thinking={"type": s.anthropic_thinking},
@@ -250,7 +280,9 @@ def ask_model(state: SessionState, level: Level, facility: str, freq: str, text:
     return response.parsed_output, usage
 
 
-def handle_transmission(state: SessionState, level: Level, freq: str, text: str) -> dict:
+def handle_transmission(state: SessionState, level: Level, freq: str, text: str,
+                        spoken: bool = False) -> dict:
+    """spoken=True: the text came from speech-to-text, so the AI may repair misheard words."""
     t_start = time.perf_counter()
     freq = normalize_freq(freq)
     text = (text or "").strip()
@@ -277,9 +309,9 @@ def handle_transmission(state: SessionState, level: Level, freq: str, text: str)
         state.deductions.append(Deduction(reason="Unreadable or empty transmission", points=-1))
         result = _say_again(state, level, facility, known_caller=False)
     else:
-        result = _run_model(state, level, facility, freq, text)
+        result = _run_model(state, level, facility, freq, text, spoken)
 
-    result["pilot_transcript"] = text
+    result.setdefault("pilot_transcript", text)
     if result.get("respond") and result.get("display_text"):
         state.log("controller", result["display_text"], facility=result["facility"], freq=freq)
     result["latency_ms"] = {**result.get("latency_ms", {}),
@@ -288,12 +320,14 @@ def handle_transmission(state: SessionState, level: Level, freq: str, text: str)
     return result
 
 
-def _run_model(state: SessionState, level: Level, facility: str, freq: str, text: str) -> dict:
+def _run_model(state: SessionState, level: Level, facility: str, freq: str, text: str,
+               spoken: bool = False) -> dict:
     error = None
     usage_all = []
     for attempt in range(2):
         try:
-            resp, usage = ask_model(state, level, facility, freq, text, retry_error=error)
+            resp, usage = ask_model(state, level, facility, freq, text, retry_error=error,
+                                    spoken=spoken)
         except anthropic.APIError as e:
             log.error("Anthropic API error: %s", e)
             out = _say_again(state, level, facility, known_caller=True)
@@ -312,8 +346,14 @@ def _run_model(state: SessionState, level: Level, facility: str, freq: str, text
             log.warning("patch rejected (attempt %d): %s", attempt + 1, e)
             error = str(e)
             continue
+        understood = _understood(text, resp.pilot_understood) if spoken else text
+        if understood != text:
+            state.history[-1].text = understood     # the transcript and grading use it too
         apply(resp, state, facility, level)
         out = resp.model_dump()
+        out["pilot_transcript"] = understood
+        if understood != text:
+            out["heard_as"] = text
         out["latency_ms"] = {"llm": sum(u["llm_ms"] for u in usage_all)}
         out["usage"] = usage_all
         return out

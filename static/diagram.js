@@ -32,13 +32,22 @@ function activity(state, rwy) {
     HOLDING_SHORT: `Holding short Runway ${rwy}`,
     LINE_UP_AND_WAIT: `Lined up on Runway ${rwy}, waiting`,
     CLEARED_FOR_TAKEOFF: `Cleared for takeoff, Runway ${rwy}`,
-    DEPARTING: "Airborne! Climbing out",
+    DEPARTING: "Airborne! Climbing out on the upwind leg",
+    CLOSED_TRAFFIC: "Crosswind leg, climbing to pattern altitude",
+    DOWNWIND: "Midfield left downwind, 1,700 ft",
+    BASE: "Left base",
+    FINAL: `Final, Runway ${rwy}`,
+    LANDED_ROLLOUT: `Rolling out on Runway ${rwy}`,
+    EXITED_RUNWAY: "Clear of the runway on Alpha",
   };
+  if (state.cleared_to_land && ["CLOSED_TRAFFIC", "DOWNWIND", "BASE", "FINAL"].includes(state.phase)) {
+    return A[state.phase] + " — cleared to land";
+  }
   return A[state.phase] || state.position_text;
 }
 
 export function createDiagram(svg) {
-  let d = null, rwy = "27", mirror = false, pose = null, shownKey = null, anim = null;
+  let d = null, rwy = "27", mirror = false, pose = null, shownKey = null, anim = null, scale = 1;
   let plane = null, routeLine = null, activityEl = null, rwyLabels = [], windGroup = null;
 
   const mx = (x) => (mirror ? d.viewBox[2] - x : x);
@@ -78,6 +87,20 @@ export function createDiagram(svg) {
     for (const sgn of d.taxiway_signs) {
       el("rect", { x: mx(sgn.x) - 9, y: sgn.y - 11, width: 18, height: 14, fill: "#111", stroke: "#f2c200" }, svg);
       text(svg, mx(sgn.x), sgn.y, sgn.text, { class: "map-sign", "text-anchor": "middle" });
+    }
+
+    // Traffic pattern (Level 3): dashed track with the leg names
+    if (d.pattern) {
+      const P = d.pattern;
+      el("polyline", { points: P.points.map(([x, y]) => `${mx(x)},${y}`).join(" "), fill: "none",
+                       stroke: "#6cb6ff", "stroke-width": 1.5, "stroke-dasharray": "6 6",
+                       "stroke-opacity": 0.7, "stroke-linejoin": "round" }, svg);
+      for (const l of P.labels) text(svg, mx(l.x), l.y, l.text, { class: "map-small", "text-anchor": "middle", style: "fill:#6cb6ff" });
+      for (const m of P.marks || []) {
+        el("line", { x1: mx(m.x), y1: m.y - 6, x2: mx(m.x), y2: m.y + 6, stroke: "#6cb6ff", "stroke-width": 2 }, svg);
+        text(svg, mx(m.x), m.y - 10, m.text, { class: "map-small", "text-anchor": "middle", style: "fill:#6cb6ff" });
+      }
+      if (P.note) text(svg, w / 2, 240, P.note, { class: "map-small", "text-anchor": "middle" });
     }
 
     // Route highlight (under the runways and the airplane)
@@ -137,13 +160,17 @@ export function createDiagram(svg) {
     activityEl = text(svg, w / 2, h - 12, "", { class: "map-activity", "text-anchor": "middle" });
     pose = null;
     shownKey = null;
+    scale = 1;
   }
 
-  function place(p, scale = 1) {
-    plane.setAttribute("transform", `translate(${p.x} ${p.y}) rotate(${p.h}) scale(${scale})`);
+  function place(p, s = scale) {
+    scale = s;
+    plane.setAttribute("transform", `translate(${p.x} ${p.y}) rotate(${p.h}) scale(${s})`);
   }
 
-  function animate(pts, secs, climb) {
+  // Bigger airplane = higher up. Climb speeds up (takeoff roll); "out" slows down (rollout).
+  function animate(pts, secs, { climb = false, ease = "", to = 1 } = {}) {
+    const from = scale;
     if (anim) cancelAnimationFrame(anim);
     const segs = [];
     let total = 0;
@@ -153,17 +180,18 @@ export function createDiagram(svg) {
     }
     const t0 = performance.now();
     const step = (now) => {
-      let f = Math.min(1, (now - t0) / (secs * 1000));
-      if (climb) f = f * f;  // speed up on the takeoff roll
+      const lin = Math.min(1, (now - t0) / (secs * 1000));
+      let f = lin;
+      if (climb || ease === "in") f = f * f;            // speed up on the takeoff roll
+      else if (ease === "out") f = 1 - (1 - f) * (1 - f);   // slow down after touchdown
       let dist = f * total, i = 0;
       while (i < segs.length - 1 && dist > segs[i]) { dist -= segs[i]; i++; }
       const a = pts[i], b = pts[i + 1], k = segs[i] ? dist / segs[i] : 1;
       const h = (Math.atan2(b.x - a.x, -(b.y - a.y)) * 180) / Math.PI;
-      const scale = climb && i === segs.length - 1 ? 1 + 0.5 * k : 1;
       pose = { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k, h };
-      place(pose, scale);
-      if (f < 1) anim = requestAnimationFrame(step);
-      else if (!climb) { pose = { ...pts[pts.length - 1] }; place(pose); }
+      place(pose, from + (to - from) * lin);
+      if (lin < 1) anim = requestAnimationFrame(step);
+      else if (!climb) { pose = { ...pts[pts.length - 1] }; place(pose, to); }
     };
     anim = requestAnimationFrame(step);
   }
@@ -207,12 +235,16 @@ export function createDiagram(svg) {
     if (!target || key === shownKey) return;   // already there (or on the way)
     const first = shownKey === null;
     shownKey = key;
-    if (target.path && !first) {
-      animate(target.path.map(pt), target.secs, target.climb);
+    const size = target.scale ?? (target.climb ? 1.5 : 1);
+    const end = pt(target.to || target.path[target.path.length - 1]);
+    // Already there (e.g. "line up and wait", then "cleared for takeoff" on the same spot)?
+    const there = pose && Math.hypot(pose.x - end.x, pose.y - end.y) < 3;
+    if (target.path && !first && !there) {
+      animate(target.path.map(pt), target.secs, { climb: target.climb, ease: target.ease, to: size });
     } else {
       if (anim) cancelAnimationFrame(anim);
-      pose = pt(target.to || target.path[target.path.length - 1]);
-      place(pose, target.climb ? 1.5 : 1);
+      pose = end;
+      place(pose, size);
     }
   }
 

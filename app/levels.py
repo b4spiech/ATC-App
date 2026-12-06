@@ -7,7 +7,7 @@ from typing import Literal
 
 from pydantic import BaseModel
 
-from app.airport import LEVEL_1_AIRPORT, LEVEL_2_AIRPORT, Airport
+from app.airport import LEVEL_1_AIRPORT, LEVEL_2_AIRPORT, LEVEL_3_AIRPORT, Airport
 from app.state import Phase
 
 
@@ -58,6 +58,8 @@ class Level(BaseModel):
     atis_wind_dirs: list[int] | None = None
     # Extra instructions for the controller at this level (added to the system prompt).
     controller_notes: str = ""
+    # What tower tells you after landing, by runway: (spoken, display) without the call sign.
+    after_landing: dict[str, tuple[str, str]] = {}
 
 
 LEVEL_1 = Level(
@@ -221,4 +223,117 @@ LEVEL_2 = Level(
     },
 )
 
-LEVELS: dict[str, Level] = {LEVEL_1.id: LEVEL_1, LEVEL_2.id: LEVEL_2}
+LEVEL_3 = Level(
+    id="level-3",
+    number=3,
+    title="Fly the Pattern and Land",
+    summary=(
+        "You're holding short of Runway 27, run-up done. Take off, fly one lap of the left "
+        "traffic pattern, and land. Tower wants to hear where you are: report midfield "
+        "downwind, then base. Never land without a landing clearance. "
+        "Pattern altitude is 1,700 ft."
+    ),
+    airport=LEVEL_3_AIRPORT,
+    requires="level-2",
+    start_phase=Phase.HOLDING_SHORT,
+    start_position="Holding short Runway 27 at Alpha, run-up complete",
+    start_active_freq="127.65",
+    start_standby_freq="118.7",
+    goals=[
+        "Listen to the ATIS; set the altimeter and the transponder (1200, ALT)",
+        "Call Tower: holding short Runway 27, ready for departure, request closed traffic",
+        "Read back the takeoff clearance, including \"left closed traffic\"",
+        "Fly upwind and crosswind (NEXT, NEXT)",
+        "On downwind, report \"midfield left downwind, full stop\"",
+        "Turn base (NEXT) and report \"left base\"",
+        "Read back the landing clearance, then turn final and land (NEXT, NEXT)",
+        "Read back Tower's exit instruction and clear the runway (NEXT)",
+    ],
+    atis_wind_dirs=[240, 250, 260, 270, 280, 290, 300],
+    controller_notes=(
+        "LEVEL 3 RULES (important): no other traffic.\n"
+        "- The aircraft starts holding short of Runway 27; Tower is its FIRST contact. If the "
+        "pilot doesn't say the ATIS letter, include the wind and altimeter in the takeoff "
+        "clearance.\n"
+        "- The pilot wants closed traffic and a full-stop landing. Takeoff clearance: "
+        "\"Cessna One Two Three Four Five, Bad Brad Tower, runway two seven, cleared for "
+        "takeoff, make left closed traffic, report midfield downwind.\"\n"
+        "- When the pilot reports (midfield left) downwind: \"Cessna Three Four Five, report "
+        "base.\" No landing clearance yet. If they forgot to say full stop or touch-and-go, "
+        "the instructor notes it; on the radio you may ask \"say intentions\".\n"
+        "- When the pilot reports left base: \"Cessna Three Four Five, runway two seven, "
+        "cleared to land.\" and set phase CLEARED_TO_LAND.\n"
+        "- If the pilot is on final (phase FINAL) without a landing clearance and calls, "
+        "clear them to land.\n"
+        "- If the pilot calls during upwind or crosswind, answer normally (e.g. \"roger\" "
+        "type acknowledgement with the call sign only if needed), no landing clearance yet.\n"
+        "- The exit instruction after landing comes from the server; a correct readback gets "
+        "no reply.\n"
+    ),
+    after_landing={"27": ("turn right at the end, contact ground point niner",
+                          "turn right at the end, contact Ground 121.9")},
+    checklists={Phase.CLEARED_FOR_TAKEOFF: ["altimeter", "transponder"]},
+    rubric=[
+        RubricItem(id="atis", label="Listened to the ATIS before calling", points=5, kind="atis"),
+        RubricItem(id="tower_departure_request", label="Ready-for-departure call (closed traffic)",
+                   points=15, kind="call"),
+        RubricItem(id="takeoff_readback", label="Takeoff clearance readback", points=15, kind="call"),
+        RubricItem(id="altimeter", label=CHECKLIST_LABELS["altimeter"], points=10, kind="checklist"),
+        RubricItem(id="transponder", label=CHECKLIST_LABELS["transponder"], points=10, kind="checklist"),
+        RubricItem(id="downwind_report", label="Midfield downwind report", points=15, kind="call"),
+        RubricItem(id="base_report", label="Base report", points=10, kind="call"),
+        RubricItem(id="landing_readback", label="Landing clearance readback", points=15, kind="call"),
+        RubricItem(id="exit_readback", label="Exit instruction readback", points=5, kind="call"),
+    ],
+    next_steps={
+        Phase.CLEARED_FOR_TAKEOFF: NextStep(
+            to=Phase.DEPARTING,
+            message="Full power... airspeed alive... rotate! You're climbing straight out on "
+                    "the upwind leg.",
+            position="Upwind leg, climbing out from Runway {rwy}",
+        ),
+        Phase.DEPARTING: NextStep(
+            to=Phase.CLOSED_TRAFFIC,
+            message="Passing 1,200 ft you turn left onto the crosswind leg, still climbing to "
+                    "pattern altitude (1,700 ft).",
+            position="Left crosswind, Runway {rwy}",
+        ),
+        Phase.CLOSED_TRAFFIC: NextStep(
+            to=Phase.DOWNWIND,
+            message="Level at 1,700 ft, you turn left onto the downwind leg. You're abeam "
+                    "midfield now.",
+            position="Midfield left downwind, Runway {rwy}, 1,700 ft",
+        ),
+        Phase.DOWNWIND: NextStep(
+            to=Phase.BASE,
+            message="Abeam the numbers: power back, flaps 10, start down. You turn left onto "
+                    "the base leg.",
+            position="Left base, Runway {rwy}",
+        ),
+        Phase.BASE: NextStep(
+            to=Phase.FINAL,
+            message="You turn left onto final, lined up with the Runway {rwy} centerline.",
+            position="Final, Runway {rwy}",
+        ),
+        Phase.FINAL: NextStep(
+            to=Phase.LANDED_ROLLOUT,
+            message="Over the numbers... power to idle... flare... touchdown! You roll out on "
+                    "Runway {rwy}.",
+            position="Rolling out on Runway {rwy}",
+        ),
+        Phase.LANDED_ROLLOUT: NextStep(
+            to=Phase.EXITED_RUNWAY,
+            message="You turn right at the end onto Alpha and stop past the hold-short line. "
+                    "You're clear of the runway. Level 3 complete!",
+            position="Clear of Runway {rwy} on Alpha",
+            completes_level=True,
+        ),
+    },
+    blocked_next={
+        Phase.HOLDING_SHORT: "You're at the hold-short line. You need Tower's takeoff "
+                             "clearance to go further.",
+        Phase.LINE_UP_AND_WAIT: "You're lined up on the runway. Wait for your takeoff clearance.",
+    },
+)
+
+LEVELS: dict[str, Level] = {LEVEL_1.id: LEVEL_1, LEVEL_2.id: LEVEL_2, LEVEL_3.id: LEVEL_3}
