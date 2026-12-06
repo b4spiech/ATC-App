@@ -154,6 +154,7 @@ def validate(resp: ControllerResponse, state: SessionState, facility: str,
 
 
 def apply(resp: ControllerResponse, state: SessionState, facility: str, level: Level) -> None:
+    first_call = not state.contacted        # the flight's first call to any controller
     patch = resp.state_patch
     c = patch.new_clearance
     if patch.phase == Phase.CLEARED_TO_LAND.value or (
@@ -197,7 +198,7 @@ def apply(resp: ControllerResponse, state: SessionState, facility: str, level: L
         # Only the FIRST try counts toward the grade (like a checkride).
         pilot_text = state.history[-1].text if state.history else ""
         missing, errors = fix_grading(g.elements_expected, g.elements_missing, g.errors,
-                                      pilot_text, g.call_type, state, level)
+                                      pilot_text, g.call_type, state, level, initial=first_call)
         state.call_scores[g.call_type] = CallScore(
             call_type=g.call_type, expected=g.elements_expected, missing=missing,
             errors=errors, pilot_text=pilot_text)

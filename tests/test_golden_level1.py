@@ -143,3 +143,14 @@ def test_spoken_call_is_cleaned_up_but_real_mistakes_stay():
     assert r.get("heard_as") == heard and s.history[0].text == r["pilot_transcript"]
     assert "ATIS letter" in s.call_scores["ground_taxi_request"].missing
     assert "full call sign" not in s.call_scores["ground_taxi_request"].missing
+
+
+def test_short_call_sign_after_first_call_costs_nothing():
+    s = new_state()
+    tx(s, GND, INITIAL)
+    tx(s, GND, "Runway two seven, taxi via Alpha, three four five")
+    cs = s.call_scores["taxi_readback"]
+    print("taxi_readback:", cs.missing, cs.errors)
+    assert s.phase == Phase.TAXIING
+    assert not any("call sign" in m.lower() for m in cs.missing)
+    assert cs.errors == []

@@ -182,11 +182,16 @@ Classify the PILOT's transmission and list which required elements were in it.
   * "exit_readback" (reading back the exit instruction after landing): "exit instruction",
     "ground frequency", "call sign"
   * "other": anything else (expected and missing = [])
+- Call signs: only the pilot's FIRST call of the flight must use the full call sign. After
+  that, any recognizable call sign counts ("345", "Cessna 345", "12345", "November 12345"),
+  with or without the aircraft type or "November". Never list it as missing or as an error
+  (you may mention the full form as a tip in the instructor fields).
 - elements_missing: the expected elements that were missing or garbled.
   The ATIS letter counts only if it is the CURRENT letter.
 - errors: only real mistakes, written short and specific: wrong runway/taxiway/number read
   back, calling the wrong facility for this request, using an abbreviated call sign before
-  the controller abbreviated it, saying "roger" where a readback was required. Not style.
+  the controller abbreviated it (FIRST call only), saying "roger" where a readback was
+  required. Not style.
   Never repeat a missing element as an error (missing elements are already counted).
   Asking to depart in any direction is normal (pilots turn after takeoff): never an error.
   Empty list if none.

@@ -322,6 +322,20 @@ fall asleep between sounds and clip the start of the next one, so **Keep headset
 many Bluetooth headsets switch to low-quality "phone call" mode while the microphone is in
 use; a wired headset, or a separate mic, sounds best.
 
+### Call signs: strict once, then relaxed
+
+Only your **first call of the flight** must use the full call sign ("Cessna One Two Three
+Four Five"). After that any recognizable form counts toward the grade: "345", "Cessna 345",
+"12345", "November 12345". Leaving out the aircraft type or "November", or shortening your
+call sign before ATC does, never costs points (the instructor may still mention it as a
+tip). Saying no call sign at all still counts as missing.
+
+### Takeoff sound
+
+On every takeoff (NEXT from "cleared for takeoff") you hear the engine go to full power:
+a small propeller airplane synthesized in the browser (no audio files), winding up, rolling,
+lifting off, and fading as it climbs away. It's off when the voice setting is "Off".
+
 ### Radio check (any time, any level)
 
 Say *"Bad Brad Ground, Cessna One Two Three Four Five, radio check"* (or Tower) and the
@@ -464,7 +478,7 @@ docs. A few things in the original plan wouldn't have worked, so we changed them
 ## Testing
 
 ```bash
-.venv/bin/python -m pytest -q                # all 118 tests (101 without the AI)
+.venv/bin/python -m pytest -q                # all 127 tests (109 without the AI)
 .venv/bin/python -m pytest -q -m golden -s   # only the real-AI tests, printing each exchange
 ```
 

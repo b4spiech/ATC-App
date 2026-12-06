@@ -151,3 +151,59 @@ export function speakBrowser(text, { rate = 1.1, staticLevel = 0.3 } = {}) {
     window.speechSynthesis.speak(u);
   });
 }
+
+// ---------- Takeoff: a small propeller airplane going to full power ----------
+// Synthesized (no audio files). A 4-cylinder engine at ~2,500 RPM fires ~83 times a second
+// and a 2-blade prop passes at the same rate: that low buzz is the sound of a Cessna.
+// Timeline (matches the map): power up 0-1.5 s, takeoff roll, liftoff ~2.5 s, then it
+// climbs away: quieter and duller (less treble), pitch dropping a little (Doppler).
+export function takeoffSound({ volume = 0.6 } = {}) {
+  unlockAudio();
+  const t = ctx.currentTime + 0.05, END = 6.5;
+  const out = ctx.createGain();
+  out.gain.setValueAtTime(0.0001, t);
+  out.gain.exponentialRampToValueAtTime(0.35 * volume, t + 0.6);   // throttle in
+  out.gain.linearRampToValueAtTime(0.6 * volume, t + 1.8);         // full power
+  out.gain.setValueAtTime(0.6 * volume, t + 3.2);
+  out.gain.exponentialRampToValueAtTime(0.0001, t + END);          // climbing away
+  const tone = ctx.createBiquadFilter();                           // "far away" = less treble
+  tone.type = "lowpass"; tone.Q.value = 0.7;
+  tone.frequency.setValueAtTime(1400, t);
+  tone.frequency.setValueAtTime(1400, t + 3);
+  tone.frequency.exponentialRampToValueAtTime(260, t + END);
+  tone.connect(out).connect(ctx.destination);
+
+  // Engine: firing pulses (sawtooth) + the crankshaft half-order (square), slightly rough.
+  const rpm = (o, mult) => {
+    o.frequency.setValueAtTime(30 * mult, t);                        // idle
+    o.frequency.exponentialRampToValueAtTime(83 * mult, t + 1.6);    // full power
+    o.frequency.setValueAtTime(83 * mult, t + 3.2);
+    o.frequency.linearRampToValueAtTime(76 * mult, t + END);         // Doppler as it leaves
+  };
+  const engine = ctx.createGain(); engine.gain.value = 0.5;
+  const shaper = ctx.createWaveShaper(); shaper.curve = distortionCurve(4);
+  engine.connect(shaper).connect(tone);
+  const oscs = [];
+  for (const [type, mult, level] of [["sawtooth", 1, 0.5], ["sawtooth", 1.007, 0.35],
+                                       ["square", 0.5, 0.25], ["sawtooth", 2, 0.12]]) {
+    const o = ctx.createOscillator(); o.type = type; rpm(o, mult);
+    const g = ctx.createGain(); g.gain.value = level;
+    o.connect(g).connect(engine); oscs.push(o);
+  }
+  // A little roughness: the firing isn't perfectly even.
+  const lfo = ctx.createOscillator(); lfo.frequency.value = 7;
+  const lfoDepth = ctx.createGain(); lfoDepth.gain.value = 0.12;
+  lfo.connect(lfoDepth).connect(engine.gain); oscs.push(lfo);
+
+  // Prop wash and wind: filtered noise that grows with speed.
+  const wind = ctx.createBufferSource(); wind.buffer = noiseBuffer(2); wind.loop = true;
+  const bp = ctx.createBiquadFilter(); bp.type = "bandpass"; bp.Q.value = 0.6;
+  bp.frequency.setValueAtTime(500, t); bp.frequency.linearRampToValueAtTime(1100, t + 2.8);
+  const wg = ctx.createGain();
+  wg.gain.setValueAtTime(0.02, t); wg.gain.linearRampToValueAtTime(0.22, t + 2.6);
+  wind.connect(bp).connect(wg).connect(tone);
+
+  for (const o of oscs) { o.start(t); o.stop(t + END + 0.1); }
+  wind.start(t); wind.stop(t + END + 0.1);
+  return new Promise((resolve) => setTimeout(resolve, (END + 0.2) * 1000));
+}

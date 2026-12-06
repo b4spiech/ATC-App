@@ -387,7 +387,7 @@
 
 <script type="module">
 import { createDiagram } from "/static/diagram.js";
-import { unlockAudio, micClick, playRadio, speakBrowser, stopAudio, keepAwake } from "/static/radio-fx.js";
+import { unlockAudio, micClick, playRadio, speakBrowser, stopAudio, keepAwake, takeoffSound } from "/static/radio-fx.js";
 import { createPTT, browserRecognitionAvailable } from "/static/ptt.js";
 
 const $ = (id) => document.getElementById(id);
@@ -805,6 +805,8 @@ $("next").onclick = async () => {
   $("nextMsg").textContent = r.message;
   if (r.moved) addMsg("sys", "", r.message);
   render();
+  // Full power and off we go: engine + propeller sound on every takeoff.
+  if (r.moved && state.phase === "DEPARTING" && $("voiceMode").value !== "off") takeoffSound();
   if (r.broadcast) {
     // A controller announces the new ATIS on your frequency.
     const b = r.broadcast;

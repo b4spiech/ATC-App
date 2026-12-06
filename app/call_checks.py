@@ -33,12 +33,22 @@ def _has(text: str, phrase: str) -> bool:
 
 
 def check_element(element: str, text: str, call_type: str, state: SessionState,
-                  level: Level) -> bool | None:
-    """True/False if this element can be checked exactly, None if the AI should decide."""
+                  level: Level, initial: bool = True) -> bool | None:
+    """True/False if this element can be checked exactly, None if the AI should decide.
+
+    initial = this is the pilot's first call of the flight. Only that call must use the FULL
+    call sign; after it, any recognizable form counts ("345", "Cessna 345", "12345",
+    "November 12345"), with or without the aircraft type."""
     e = element.lower()
     tail_words = normalize(state.tail_number.removeprefix("N"))
     full = [state.callsign_full, f"{state.aircraft_type} {tail_words}", tail_words]
     abbrev = [state.callsign_abbrev]
+    if not initial:
+        bare = lambda cs: cs.split(" ", 1)[1] if " " in cs else cs  # noqa: E731  (drop the type)
+        abbrev += [bare(state.callsign_full), bare(state.callsign_abbrev),
+                   normalize(state.tail_number.removeprefix("N")[-3:])]
+        if e == "full call sign":
+            e = "call sign"
     if e == "facility name":
         name = level.airport.tower_name if call_type.startswith("tower") else level.airport.ground_name
         return _has(text, name)
@@ -75,16 +85,22 @@ OMISSION_WORDS = re.compile(r"\b(missing|omit|omitted|did not say|didn't say|lef
 
 
 def fix_grading(expected: list[str], missing: list[str], errors: list[str], text: str,
-                call_type: str, state: SessionState, level: Level) -> tuple[list[str], list[str]]:
+                call_type: str, state: SessionState, level: Level,
+                initial: bool = True) -> tuple[list[str], list[str]]:
     """Correct the AI's missing list with exact checks; drop 'errors' that are just omissions
-    (those already cost points through the missing list)."""
+    (those already cost points through the missing list). After the first call, call-sign
+    style (no aircraft type, no "November", shortened early) is never an error."""
     fixed = []
     for element in expected:
-        exact = check_element(element, text, call_type, state, level)
+        exact = check_element(element, text, call_type, state, level, initial)
         if exact is None:
             if element in missing:
                 fixed.append(element)
         elif not exact:
             fixed.append(element)
     real_errors = [e for e in errors if not OMISSION_WORDS.search(e)]
+    if not initial:
+        style = re.compile(r"abbreviat|shorten|november|aircraft type|type of aircraft|"
+                           + re.escape(state.aircraft_type.lower()), re.I)
+        real_errors = [e for e in real_errors if not style.search(e)]
     return fixed, real_errors
