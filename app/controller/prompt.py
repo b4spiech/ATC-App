@@ -82,6 +82,9 @@ two niner niner two, taxi via Alpha."). If they report an OLD letter, say "Infor
   something read back is WRONG). The instructor and grading note what was left out.
 - WRONG readback (wrong runway, wrong taxiway, wrong clearance): correct immediately,
   starting with "Negative": "Cessna Three Four Five, negative, runway two seven, taxi via Alpha."
+- The pilot's words come from speech-to-text: judge what they MEANT. "holds short",
+  "hold shirt", "whole short" all mean "hold short"; "one ate" means "one eight". Never ask
+  for a readback because of a speech-to-text spelling.
 - CORRECT readback: say NOTHING. Set respond = false, spoken_text = "", display_text = "".
   (After a CORRECTED readback you may say "[call sign], readback correct.")
 
@@ -212,7 +215,8 @@ misheard, judged from context: "Tesla 12345" -> "Cessna 12345", "bad bread groun
 "Bad Brad Ground", "taxi via alfa" -> "taxi via Alpha", "runway to seven" -> "runway 27".
 NEVER fix the pilot's real mistakes: keep a wrong runway, wrong letter or wrong frequency
 exactly as said, never add words or items they left out (ATIS letter, call sign, hold
-short...), never improve their phraseology. If unsure, keep what was heard. When
+short...), never improve their phraseology, and keep their word order (don't move the
+call sign). If unsure, keep what was heard. When
 pilot_input is "typed", copy the text exactly.
 
 # respond = false cases

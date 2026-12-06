@@ -128,7 +128,7 @@ def test_ground_always_assigns_the_atis_runway():
     r = tx(s, GND, "Bad Brad Ground, Cessna One Two Three Four Five, at Bad Brad Aviation, "
                    "VFR departure to the east, request runway niner, with information Alpha")
     spoken = r["spoken_text"].lower()
-    assert "runway two seven" in spoken and "niner" not in spoken
+    assert "runway two seven" in spoken and "runway niner" not in spoken   # (altimeter may say niner)
     assert s.atis.active_runway == "27"
 
 

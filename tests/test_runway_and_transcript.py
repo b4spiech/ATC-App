@@ -107,3 +107,25 @@ def test_understood_text_guard():
     assert _understood("runway 9 taxi via alpha", "Runway 27, taxi via Alpha") == "runway 9 taxi via alpha"
     assert _understood("cessna 345", "Cessna 345 " + "with information Alpha " * 5) == "cessna 345"
     assert _understood("cessna 345", "") == "cessna 345"
+
+
+@pytest.mark.parametrize("heard, fixed", [
+    ("Runway 27, taxi via Alpha, holds short of runway 18, Cessna 12345",
+     "Runway 27, taxi via Alpha, hold short of runway 18, Cessna 12345"),
+    ("hold shirt runway one eight", "hold short runway one eight"),
+    ("Whole short of runway 18", "hold short of runway 18"),
+    ("runway 18 Cessna 12345", "runway 18 Cessna 12345"),           # numbers are never eaten
+    ("holding short runway 18", "holding short runway 18"),         # a position report: kept
+])
+def test_hold_short_mishearings(heard, fixed):
+    assert fix_transcript(heard, "Cessna") == fixed
+
+
+def test_holds_short_counts_for_the_grade():
+    from app.call_checks import fix_grading
+    from app.levels import LEVEL_2
+    s = session("level-2")
+    missing, _ = fix_grading(["runway", "hold short instruction", "call sign"], ["hold short instruction"], [],
+                             "Runway 27, taxi via Alpha, holds short of runway 18, Cessna 12345",
+                             "taxi_readback", s, LEVEL_2)
+    assert missing == []

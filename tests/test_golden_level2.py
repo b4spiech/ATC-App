@@ -89,3 +89,14 @@ def test_tower_corrects_old_atis_letter():
     assert "information bravo" in spoken and "current" in spoken
     missing = s.call_scores["tower_departure_request"].missing
     assert {"current ATIS letter", "ATIS letter"} & set(missing)   # both check the CURRENT letter
+
+
+def test_spoken_holds_short_readback_is_accepted():
+    s = new_state()
+    taxi_cleared(s)
+    heard = "runway two seven taxi via alpha holds short of runway one eight cessna one two three four five"
+    r = handle_transmission(s, LEVEL_2, GND, heard, spoken=True)
+    print("\nUNDERSTOOD:", r["pilot_transcript"], "| reply:", r["display_text"] or "(none)")
+    assert r["respond"] is False
+    assert s.phase == Phase.TAXIING and s.pending_readback is None
+    assert "hold short instruction" not in s.call_scores["taxi_readback"].missing

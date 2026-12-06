@@ -10,14 +10,23 @@
     --green: #39d98a; --amber: #ffb547; --red: #ff5c5c; --blue: #6cb6ff;
   }
   * { box-sizing: border-box; }
-  body { margin: 0; background: var(--bg); color: var(--text);
+  html, body { height: 100%; }
+  body { margin: 0; background: var(--bg); color: var(--text); display: flex; flex-direction: column;
          font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
-  header { padding: 12px 20px; border-bottom: 1px solid var(--edge); display: flex;
-           align-items: baseline; gap: 16px; flex-wrap: wrap; }
+  /* The top bar never scrolls away: it carries the N-number placard. */
+  header { position: sticky; top: 0; z-index: 5; background: var(--bg); padding: 8px 20px;
+           border-bottom: 1px solid var(--edge); display: flex; align-items: center; gap: 16px;
+           flex-wrap: wrap; }
+  .placard { margin-left: auto; display: flex; align-items: center; gap: 12px; background: #f4f1e8;
+             color: #111; border: 2px solid #111; border-radius: 4px; padding: 3px 12px;
+             box-shadow: 0 0 0 2px #f4f1e8; }
+  .placard .n { font: 800 24px/1.1 ui-monospace, "SF Mono", Menlo, monospace; letter-spacing: 2px; }
+  .placard .cs { font-size: 12px; line-height: 1.25; }
+  .placard .cs b { font-size: 13px; }
   header h1 { margin: 0; font-size: 20px; letter-spacing: .5px; }
   header h1 span { color: var(--amber); }
   header .sub { color: var(--muted); }
-  main { display: grid; gap: 16px; padding: 16px 20px;
+  main { display: grid; gap: 14px; padding: 12px 20px;
          grid-template-columns: minmax(0, 1.25fr) minmax(300px, 0.9fr) minmax(420px, 1.25fr);
          grid-template-areas: "left side map"; align-items: start; }
   main > .left { grid-area: left; } main > aside { grid-area: side; } main > .mapcol { grid-area: map; }
@@ -27,9 +36,30 @@
            grid-template-areas: "left map" "left side"; }
   }
   @media (max-width: 900px) {
-    main { grid-template-columns: 1fr; grid-template-areas: "left" "map" "side"; }
+    main { grid-template-columns: 1fr; grid-template-areas: "left" "map" "side"; padding-bottom: 150px; }
     .mapcol { position: static; }
+    /* Phones: the talk controls stay at the bottom of the screen. */
+    .talkbar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 4; background: var(--panel);
+               border-top: 1px solid var(--edge); padding: 8px 12px; }
   }
+  /* Laptops and desktops: everything fits in the window. The transcript stretches to fill
+     its column and push-to-talk sits at the bottom; other columns scroll by themselves. */
+  @media (min-width: 901px) {
+    body { height: 100vh; overflow: hidden; }
+    main { flex: 1; min-height: 0; align-items: stretch; grid-template-rows: minmax(0, 1fr); }
+    main > .left { display: flex; flex-direction: column; min-height: 0; }
+    main > .left > .panel { flex: none; }
+    main > .left > #talkPanel { flex: 1; min-height: 0; display: flex; flex-direction: column; margin-bottom: 0; }
+    #log { flex: 1; height: auto !important; min-height: 90px; }
+    main > aside, main > .mapcol { min-height: 0; overflow-y: auto; position: static; }
+  }
+  @media (min-width: 901px) and (max-width: 1450px) {
+    main { grid-template-rows: auto minmax(0, 1fr); }
+  }
+  #setup.collapsed .full { display: none; }
+  #setup:not(.collapsed) #setupMini { display: none; }
+  #setupMini { justify-content: space-between; }
+  #flightInfo { color: var(--muted); font-size: 14px; }
   #map { width: 100%; height: auto; display: block; border-radius: 6px; }
   .map-label { fill: #dfe6ea; font: 600 12px system-ui, sans-serif; }
   .map-small { fill: #8a979f; font: 10px system-ui, sans-serif; }
@@ -94,7 +124,7 @@
   .mistake .say { color: var(--green); margin-top: 4px; }
   .card h3 { font-size: 14px; text-transform: uppercase; letter-spacing: 1px; color: var(--muted); margin: 18px 0 6px; }
   .panel { background: var(--panel); border: 1px solid var(--edge); border-radius: 8px;
-           padding: 14px; margin-bottom: 16px; }
+           padding: 10px 14px; margin-bottom: 12px; }
   .panel h2 { margin: 0 0 10px; font-size: 13px; text-transform: uppercase; letter-spacing: 1px;
               color: var(--muted); font-weight: 600; }
   label { color: var(--muted); font-size: 13px; }
@@ -130,7 +160,7 @@
   .msg.sys { align-self: center; background: transparent; color: var(--amber); font-size: 13px;
              text-align: center; max-width: 95%; }
   .msg.silent { align-self: flex-start; color: var(--muted); font-size: 13px; font-style: italic; }
-  .compose { display: flex; gap: 8px; margin-top: 10px; }
+  .compose { display: flex; gap: 8px; margin-top: 8px; }
   .compose input { flex: 1; }
 
   /* Instructor */
@@ -159,12 +189,20 @@
 <body>
 <header>
   <h1>BAD BRAD <span>TOWER</span></h1>
-  <div class="sub">Text trainer (dev page) — voice and push-to-talk come in Phase 2</div>
+  <div class="sub">ATC radio trainer</div>
+  <div class="placard" title="Your airplane's call sign">
+    <div class="n" id="placardN">N12345</div>
+    <div class="cs"><b id="placardCs">Cessna One Two Three Four Five</b><br>
+      <span id="placardShort"></span></div>
+  </div>
 </header>
 
 <main>
   <section class="left">
     <div id="setup" class="panel">
+      <div id="setupMini" class="row"><span id="flightInfo"></span>
+        <button id="changeFlight">New flight…</button></div>
+      <div class="full">
       <h2>New flight</h2>
       <div class="row">
         <label>Level <select id="level"></select></label>
@@ -183,6 +221,7 @@
         <button class="primary" id="start">Start flight</button>
       </div>
       <p id="levelSummary" class="sub" style="color:var(--muted);margin:10px 0 0"></p>
+      </div>
     </div>
 
 
@@ -246,9 +285,10 @@
       <div class="instnote" id="instNote">Set these yourself — nobody does it for you.</div>
     </div>
 
-    <div class="panel">
+    <div class="panel" id="talkPanel">
       <h2>Radio transcript</h2>
       <div id="log"></div>
+      <div class="talkbar">
       <div class="pttrow">
         <button id="ptt" disabled>🎤 HOLD TO TALK <span style="font-weight:400;font-size:12px">(or hold SPACE)</span></button>
         <label style="font-size:13px">Speech
@@ -261,6 +301,7 @@
       <div class="compose">
         <input id="say" placeholder="…or type what you'd say, then press Enter" disabled>
         <button class="primary" id="send" disabled>Transmit</button>
+      </div>
       </div>
     </div>
   </section>
@@ -404,8 +445,31 @@ function addMsg(kind, meta, text, extra = "", replay = null) {
   return div;
 }
 
+// The call-sign placard. Before a flight it follows the setup boxes.
+function renderPlacard() {
+  const words = (t) => t.replace(/[0-9]/g, (d) => " " + ["Zero","One","Two","Three","Four","Five","Six","Seven","Eight","Niner"][d] + " ")
+                        .replace(/\s+/g, " ").trim();
+  if (state) {
+    $("placardN").textContent = state.tail_number;
+    $("placardCs").textContent = state.callsign_full;
+    $("placardShort").textContent = state.callsign_abbreviated
+      ? `Tower/Ground now call you: ${state.callsign_abbrev}` : "Use the full call sign until ATC shortens it";
+  } else {
+    let tail = $("tail").value.trim().toUpperCase();
+    if (tail && !tail.startsWith("N")) tail = "N" + tail;
+    $("placardN").textContent = tail || "N—";
+    $("placardCs").textContent = `${$("actype").value} ${words(tail.slice(1))}`;
+    $("placardShort").textContent = "";
+  }
+}
+$("tail").addEventListener("input", () => { if (!state) renderPlacard(); });
+$("actype").addEventListener("change", () => { if (!state) renderPlacard(); });
+renderPlacard();
+$("changeFlight").onclick = () => $("setup").classList.remove("collapsed");
+
 function render() {
   if (!state) return;
+  renderPlacard();
   $("active").textContent = state.radio.active_freq;
   $("standby").value = state.radio.standby_freq;
   $("activeWho").textContent = facilityName(state.radio.active_freq);
@@ -727,6 +791,8 @@ async function startFlight(levelId) {
     $("say").disabled = $("next").disabled = false;
     busy = false; talking = false; updateTxButtons();
     addMsg("sys", "", `You are ${state.callsign_full}. ${r.level.summary}`);
+    $("flightInfo").textContent = `Level ${r.level.number}: ${r.level.title}`;
+    $("setup").classList.add("collapsed");
     $("atisText").classList.add("hidden");
     render();
   } catch (e) { alert(e.message); }

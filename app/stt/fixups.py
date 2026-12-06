@@ -25,6 +25,8 @@ KEEP = {"runway", "runways", "information", "via", "altimeter", "squawk", "headi
         "hundred", "thousand", "gusts", "visibility", "temperature", "dew", "time", "zulu",
         "i", "we", "it", "you", "my", "this", "that", "here", "there", "now", "but", "or"}
 LIKE = 0.6   # how close it must sound (0..1)
+HOLD_SHORT_HEARD = re.compile(r"\b(?:holds?|hole|whole|old|hope)\s+(?:short|shorts|shirt|shore|sure)\b"
+                              r"|\bhold\s+(?:shorts|shirt|shore|sure)\b", re.I)
 # Mishearings that don't sound close by our rough key but come up a lot.
 KNOWN = {"cessna": {"jessner", "jessna", "sensor", "censor", "chester", "texture", "fesna",
                     "tessa", "tesna", "vessna", "sessa", "zesna", "sasna", "cassna", "sezna",
@@ -65,7 +67,10 @@ def fix_transcript(text: str, aircraft_type: str, airport_short: str = "Bad Brad
             if i + n >= len(toks) or not _is_callsign_start(toks[i + n]):
                 continue
             words = [w.strip(",.").lower() for w in toks[i:i + n]]
-            if any(w in KEEP or w in NUMBER_WORDS or w in PHONETIC_WORDS for w in words):
+            if any(w in KEEP or w in NUMBER_WORDS or w in PHONETIC_WORDS
+                   or any(ch.isdigit() for ch in w) for w in words):
+                continue
+            if n > 1 and aircraft_type.lower() in words:   # already right: "18 Cessna 345"
                 continue
             if words == [aircraft_type.lower()]:
                 break
@@ -88,6 +93,7 @@ def fix_transcript(text: str, aircraft_type: str, airport_short: str = "Bad Brad
         out.append(toks[i])
         i += 1
     fixed = " ".join(out)
+    fixed = HOLD_SHORT_HEARD.sub("hold short", fixed)
     if fixed != text:
         log.info("transcript fixed: %r -> %r", text, fixed)
     return fixed

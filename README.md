@@ -277,10 +277,26 @@ taxi clearance includes the wind and altimeter.
 ### Fixing "Cessna" in speech-to-text
 
 Speech recognizers don't know aviation words, so "Cessna" comes out as "Tesla", "Sesna",
-"Siena", "Jessner"... [`app/stt/fixups.py`](app/stt/fixups.py) repairs a word that sounds
-like your aircraft type when it sits right before your call sign's numbers (and "bad bread
+"Siena", "Jessner"..., and "hold short" as "holds short" or "hold shirt".
+[`app/stt/fixups.py`](app/stt/fixups.py) turns "holds short" and friends into "hold short"
+(the grade accepts them too), and repairs a word that sounds like your aircraft type when it
+sits right before your call sign's numbers (and "bad bread
 ground" → "Bad Brad Ground"). Words like "runway" or "information" are never changed, and
 typed calls are left exactly as typed.
+
+### The screen
+
+On a laptop or desktop the whole trainer fits in the window: the transcript stretches to
+fill its column and **push-to-talk is always at the bottom**, no scrolling. The **N-number
+placard** in the top bar (like the one on a real panel) shows your tail number and call
+sign, and once ATC shortens it, the short form. The top bar never scrolls away. Once a
+flight starts, the New flight box shrinks to one line. On a phone the talk controls stick
+to the bottom of the screen.
+
+The map draws the airport as it really is (Runway 9 is always the west end); on a Runway 9
+day only the airplane's route flips to the other end. A Node test
+([`tests/test_diagram_js.py`](tests/test_diagram_js.py)) runs the map code to check the
+airplane holds short next to the active runway's number.
 
 ### What you said vs. what the mic heard
 
@@ -412,7 +428,7 @@ docs. A few things in the original plan wouldn't have worked, so we changed them
 ## Testing
 
 ```bash
-.venv/bin/python -m pytest -q                # all 83 tests (67 without the AI)
+.venv/bin/python -m pytest -q                # all 92 tests (76 without the AI)
 .venv/bin/python -m pytest -q -m golden -s   # only the real-AI tests, printing each exchange
 ```
 

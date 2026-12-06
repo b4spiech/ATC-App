@@ -10,6 +10,10 @@ from app.levels import Level
 from app.state import SessionState
 
 
+# Ways speech-to-text writes "hold short". ("holding short" is a position report: kept.)
+HOLD_SHORT_HEARD = re.compile(r"\b(?:holds?|hole|whole|old|hope)\s+(?:short|shorts|shirt|shore|sure)\b")
+
+
 def normalize(text: str) -> str:
     """'Cessna 12345, Runway 9' -> 'cessna one two three four five runway niner'."""
     t = text.lower()
@@ -17,6 +21,7 @@ def normalize(text: str) -> str:
     t = re.sub(r"[^a-z ]", " ", t)
     t = re.sub(r"\bnine\b", "niner", t)
     t = re.sub(r"\bnovember\b", "", t)
+    t = HOLD_SHORT_HEARD.sub("hold short", t)    # "holds short", "hold shirt"... (speech-to-text)
     return re.sub(r"\s+", " ", t).strip()
 
 

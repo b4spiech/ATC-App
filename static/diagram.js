@@ -1,7 +1,8 @@
 // Airport map: draws any airport from the server's map data (app/airport.py `diagram`)
 // and moves the airplane to match the flight phase. North is up; headings: 0 = north,
-// 90 = east. Positions are given for Runway 27; levels listed in `mirror_x_for` flip
-// everything left-right when that runway is active (e.g. Runway 9 in Level 1).
+// 90 = east. Positions are given for Runway 27; for runways listed in `mirror_x_for` the
+// AIRPLANE's positions and route flip left-right (e.g. Runway 9 in Level 1: taxi to the
+// west end instead). The airport drawing itself never flips.
 
 const NS = "http://www.w3.org/2000/svg";
 
@@ -56,6 +57,10 @@ export function createDiagram(svg) {
 
   function draw(diagram) {
     d = diagram;
+    // The airport is drawn as it really is, never mirrored: only the airplane's positions
+    // and route (pt) flip for the other runway. (Flipping the airport once put the "27"
+    // label on the Runway 9 end.)
+    const mx = (x) => x;
     svg.innerHTML = "";
     svg.setAttribute("viewBox", d.viewBox.join(" "));
     const [, , w, h] = d.viewBox;
@@ -63,9 +68,9 @@ export function createDiagram(svg) {
 
     // FBO ramp + building
     const ramp = d.ramp, b = d.fbo_building;
-    el("rect", { x: mirror ? mx(ramp.x + ramp.w) : ramp.x, y: ramp.y, width: ramp.w, height: ramp.h,
+    el("rect", { x: ramp.x, y: ramp.y, width: ramp.w, height: ramp.h,
                  rx: 4, fill: "#3a3f44" }, svg);
-    el("rect", { x: mirror ? mx(b.x + b.w) : b.x, y: b.y, width: b.w, height: b.h, rx: 2,
+    el("rect", { x: b.x, y: b.y, width: b.w, height: b.h, rx: 2,
                  fill: "#5a6a7a" }, svg);
     text(svg, mx(b.x + b.w / 2), b.y - 8, ramp.label, { class: "map-label", "text-anchor": "middle" });
 
@@ -131,7 +136,7 @@ export function createDiagram(svg) {
 
     // Hold-short markings: two solid lines on the taxiway side, two dashed on the runway side
     for (const hs of d.hold_shorts) {
-      const toward = mirror ? ({ e: "w", w: "e" }[hs.toward] || hs.toward) : hs.toward;
+      const toward = hs.toward;
       const x = mx(hs.x), y = hs.y;
       const sign = toward === "s" || toward === "e" ? 1 : -1;
       for (const [k, dash] of [[-4, ""], [-1, ""], [2, "3 2"], [5, "3 2"]]) {
