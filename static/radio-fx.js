@@ -56,6 +56,28 @@ function b64ToArrayBuffer(b64) {
 
 let current = null;   // what's playing now, so it can be stopped
 
+// The carrier (static) comes on this long before the voice, like a real radio keying up.
+// It also gives a sleeping Bluetooth headset time to wake up, so the first word isn't lost.
+const KEY_UP_S = 0.35;
+const UNKEY_S = 0.15;    // silence after the last word, before the squelch tail
+
+// Bluetooth headsets go to sleep when nothing plays and miss the start of the next sound.
+// A constant, inaudible signal (about -80 dB) keeps them awake.
+let keepAwakeNode = null;
+export function keepAwake(on) {
+  unlockAudio();
+  if (on && !keepAwakeNode) {
+    const src = ctx.createBufferSource();
+    src.buffer = noiseBuffer(1); src.loop = true;
+    const g = ctx.createGain(); g.gain.value = 0.0001;
+    src.connect(g).connect(ctx.destination);
+    src.start();
+    keepAwakeNode = src;
+  } else if (!on && keepAwakeNode) {
+    keepAwakeNode.stop(); keepAwakeNode = null;
+  }
+}
+
 export function stopAudio() {
   if (current) { try { current(); } catch {} current = null; }
   if (window.speechSynthesis) window.speechSynthesis.cancel();
@@ -68,7 +90,8 @@ export async function playRadio(wav, { staticLevel = 0.3, volume = 1 } = {}) {
   stopAudio();
   const data = typeof wav === "string" ? b64ToArrayBuffer(wav) : wav;
   const audio = await ctx.decodeAudioData(data.slice(0));
-  const t = ctx.currentTime + 0.05;
+  const t0 = ctx.currentTime + 0.02;          // carrier on
+  const t = t0 + KEY_UP_S;                   // voice starts
 
   const src = ctx.createBufferSource();
   src.buffer = audio;
@@ -90,14 +113,14 @@ export async function playRadio(wav, { staticLevel = 0.3, volume = 1 } = {}) {
     const nbp = ctx.createBiquadFilter(); nbp.type = "bandpass"; nbp.frequency.value = 1500; nbp.Q.value = 0.5;
     const ng = ctx.createGain(); ng.gain.value = 0.12 * staticLevel;
     noise.connect(nbp).connect(ng).connect(ctx.destination);
-    noise.start(t - 0.03);
-    burst(t - 0.05, 0.05, 0.3 * staticLevel + 0.05);          // carrier comes on
+    noise.start(t0);
+    burst(t0, 0.05, 0.3 * staticLevel + 0.05);                 // carrier comes on
   } else {
     src.connect(out);
   }
 
   src.start(t);
-  const end = t + audio.duration;
+  const end = t + audio.duration + UNKEY_S;
   if (noise) noise.stop(end + 0.02);
   if (staticLevel > 0) burst(end, 0.18, 0.35 * staticLevel + 0.05);   // squelch tail
 
@@ -105,7 +128,7 @@ export async function playRadio(wav, { staticLevel = 0.3, volume = 1 } = {}) {
     let done = false;
     const finish = () => { if (!done) { done = true; current = null; resolve(); } };
     current = () => { try { src.stop(); noise?.stop(); } catch {} finish(); };
-    src.onended = () => setTimeout(finish, 200);
+    src.onended = () => setTimeout(finish, (UNKEY_S + 0.2) * 1000);
   });
 }
 
@@ -118,6 +141,7 @@ export function speakBrowser(text, { rate = 1.1, staticLevel = 0.3 } = {}) {
     if (!window.speechSynthesis) return resolve();
     if (staticLevel > 0) burst(ctx.currentTime, 0.05, 0.2);
     const u = new SpeechSynthesisUtterance(text);
+    // (The browser voice can't be delayed precisely; "keep headset awake" covers Bluetooth.)
     u.rate = rate; u.lang = "en-US";
     u.onend = u.onerror = () => {
       if (staticLevel > 0) burst(ctx.currentTime, 0.18, 0.3);

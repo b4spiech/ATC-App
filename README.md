@@ -303,6 +303,25 @@ airplane holds short next to the active runway's number.
 sign, frequency) is refused and the original text is kept. The same rule applies to the
 controller's cleaned-up version below.
 
+### Map panel and scratch pad
+
+Where you are (phase and position) and the big **NEXT** button sit right under the map, and
+NEXT's messages ("Checklist first: …") show there too. Under that is a **scratch pad**: a
+ruled notepad you type on, in a hand-printed font (Patrick Hand, SIL Open Font License,
+bundled in [`static/fonts/`](static/fonts/)) big enough to read at a glance. Jot down the
+ATIS letter, altimeter and clearances. It's kept in your browser until you press Erase.
+(The SPACE bar types in the pad; click outside it to use SPACE for push-to-talk.)
+
+### Audio and Bluetooth headsets
+
+Every controller transmission starts with a short burst of static (the radio "keying up")
+before the first word, and ends with a moment of silence before the squelch tail. Besides
+sounding real, this keeps the first and last words from being cut off. Bluetooth headsets
+fall asleep between sounds and clip the start of the next one, so **Keep headset awake**
+(on by default, under the radio) plays an inaudible signal to keep them awake. Note that
+many Bluetooth headsets switch to low-quality "phone call" mode while the microphone is in
+use; a wired headset, or a separate mic, sounds best.
+
 ### Radio check (any time, any level)
 
 Say *"Bad Brad Ground, Cessna One Two Three Four Five, radio check"* (or Tower) and the

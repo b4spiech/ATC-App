@@ -14,6 +14,7 @@ from pathlib import Path
 from app.config import get_settings
 
 log = logging.getLogger("atc.tts")
+TAIL_SILENCE_S = 0.25
 
 
 class PiperTTS:
@@ -63,6 +64,10 @@ class PiperTTS:
         buf = io.BytesIO()
         with self.lock, wave.open(buf, "wb") as w:   # one synthesis at a time per process
             voice.synthesize_wav(text, w, syn_config=cfg)
+            # Piper stops right on the last sound. A little silence after it means the last
+            # word is never clipped (audio devices, especially Bluetooth, cut the very end).
+            w.writeframes(b"\x00" * (w.getsampwidth() * w.getnchannels()
+                                      * int(w.getframerate() * TAIL_SILENCE_S)))
         return buf.getvalue()
 
 
